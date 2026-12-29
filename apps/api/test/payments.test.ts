@@ -41,13 +41,18 @@ async function snapshot(orderId: string, productId: string) {
   return {
     order: await api.db.select().from(orders).where(eq(orders.id, orderId)),
     payment,
-    events: await api.db.select().from(orderEvents).where(eq(orderEvents.orderId, orderId)),
+    events: await api.db
+      .select()
+      .from(orderEvents)
+      .where(eq(orderEvents.orderId, orderId))
+      .orderBy(orderEvents.id),
     reservations: await api.db.select().from(reservations).where(eq(reservations.orderId, orderId)),
     refunds: await api.db.select().from(refunds).where(eq(refunds.paymentId, payment!.id)),
     movements: await api.db
       .select()
       .from(stockMovements)
-      .where(eq(stockMovements.orderId, orderId)),
+      .where(eq(stockMovements.orderId, orderId))
+      .orderBy(stockMovements.id),
     stock: await shop.stockOf(productId),
   };
 }

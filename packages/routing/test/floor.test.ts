@@ -85,7 +85,8 @@ describe('walks', () => {
   });
 
   it('do not turn more than they have to', () => {
-    const layout = storeLayoutSchema.parse({ rows: ['P....', '.....', '.....'] });
+    // The shelf forces the first step down, and from there one turn is enough.
+    const layout = storeLayoutSchema.parse({ rows: ['PS...', '.....', '.....'] });
     const cells = openFloor(layout).walk({ x: 0, y: 0 }, { x: 4, y: 2 });
     const turns = cells.filter((_, index) => {
       const [before, after] = [cells[index - 1], cells[index + 1]];

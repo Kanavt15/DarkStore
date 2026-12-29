@@ -4,6 +4,7 @@ import {
   cartItems,
   idempotencyKeys,
   orderEvents,
+  orderItems,
   orders,
   outbox,
   payments,
@@ -327,6 +328,24 @@ describe('cart', () => {
     expect(two.lines).toMatchObject([{ qty: 2, lineTotalPaise: 20_000, maxQty: 20 }]);
     const none = (await setQty(cookie, product!.id, 0)).body as Cart;
     expect(none).toMatchObject({ lines: [], totalPaise: 0 });
+  });
+
+  it('keeps items in the order they were added, also on the order made from it', async () => {
+    const products = await shop.productsWithStock([50, 50, 50]);
+    const added = [products[2]!.id, products[0]!.id, products[1]!.id];
+    const [buyer] = await shop.customers(1);
+    for (const id of added) await setQty(buyer!.cookie, id, 1);
+    // A different quantity does not make it a new item.
+    const cart = (await setQty(buyer!.cookie, added[0]!, 2)).body as Cart;
+    expect(cart.lines.map((line) => line.id)).toEqual(added);
+
+    const { orderId } = (await shop.checkout(buyer!, 80_000)).body as CheckoutResponse;
+    const items = await api.db
+      .select({ productId: orderItems.productId, position: orderItems.position })
+      .from(orderItems)
+      .where(eq(orderItems.orderId, orderId))
+      .orderBy(orderItems.position);
+    expect(items).toEqual(added.map((productId, position) => ({ productId, position })));
   });
 
   it('refuses impossible quantities and unknown products', async () => {

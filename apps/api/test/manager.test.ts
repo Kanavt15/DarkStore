@@ -70,8 +70,8 @@ describe('the order board', () => {
   });
 
   it('puts what is due first at the top and counts every status', async () => {
-    const late = await shop.paidOrder([1]);
     const due = await shop.paidOrder([1]);
+    const late = await shop.paidOrder([1]);
     await api.db
       .update(orders)
       .set({ promisedAt: new Date(Date.now() - 60_000) })

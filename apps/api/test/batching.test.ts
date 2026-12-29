@@ -75,11 +75,13 @@ async function startTrip(...orderIds: string[]) {
 
 describe('the route', () => {
   it('leads past the shelves in walking order, and is measured against cart order', async () => {
-    const { orderId } = await orderFrom('H-10', 'A-10', 'H-09', 'A-09');
+    const { orderId } = await orderFrom('B-10', 'A-10', 'B-01', 'A-01');
     const { picker, trip } = await startTrip(orderId);
 
+    // Up one side of the rack and down the other, which is not how shelves are numbered.
     const codes = trip.items.map((item) => item.shelfCode);
-    expect(codes.map((code) => code[0]).join('')).toMatch(/^(AAHH|HHAA)$/);
+    if (codes[0] !== 'A-10') codes.reverse();
+    expect(codes).toEqual(['A-10', 'A-01', 'B-01', 'B-10']);
     expect(trip.distance).toBeLessThan(trip.cartOrderDistance!);
     expect(trip.walk.path).toHaveLength(trip.distance! + 1);
     // The trip starts and ends at the packing station.
@@ -204,6 +206,15 @@ describe('batching', () => {
     await app.findAll(picker);
     await app.pack(picker, second.orderId);
     // Something was packed, so the trip was not for nothing.
+    expect((await batchOf(picker)).status).toBe('COMPLETED');
+  });
+
+  it('counts as completed when the last order is called off after others were packed', async () => {
+    const [first, second] = [await shop.paidOrder([1]), await shop.paidOrder([1])];
+    const { picker } = await startTrip(first.orderId, second.orderId);
+    await app.findAll(picker, first.orderId);
+    await app.pack(picker, first.orderId);
+    await cancel(second.orderId);
     expect((await batchOf(picker)).status).toBe('COMPLETED');
   });
 

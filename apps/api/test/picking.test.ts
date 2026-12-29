@@ -229,9 +229,8 @@ describe('packing', () => {
     const ledger = await api.db
       .select()
       .from(stockMovements)
-      .where(
-        and(eq(stockMovements.orderId, orderId), eq(stockMovements.productId, productIds[0]!)),
-      );
+      .where(and(eq(stockMovements.orderId, orderId), eq(stockMovements.productId, productIds[0]!)))
+      .orderBy(stockMovements.id);
     expect(ledger.map(({ reason, deltaOnHand }) => [reason, deltaOnHand])).toEqual([
       ['RESERVE', 0],
       ['PICK', -1],

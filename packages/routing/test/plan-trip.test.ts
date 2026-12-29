@@ -78,6 +78,22 @@ describe('planning a trip', () => {
     }
   });
 
+  // Two real cases in which improving only the other starting points ends up longer.
+  it('keeps to the cart order where that is hard to beat', () => {
+    const plan = planTrip(store.layout, [
+      ['B-06', 'D-06', 'J-05', 'H-09'].map((code) => visit(code)),
+    ]);
+    expect(plan.distance).toBeLessThanOrEqual(plan.cartOrderDistance);
+  });
+
+  it('keeps to one order after the other where that is hard to beat', () => {
+    const plan = planTrip(store.layout, [
+      [visit('A-10')],
+      ['E-09', 'C-07', 'J-01', 'F-10', 'F-04'].map((code) => visit(code)),
+    ]);
+    expect(plan.distance).toBeLessThanOrEqual(plan.unbatchedDistance);
+  });
+
   it('stays close to the shortest trip there is', () => {
     const random = randomFrom(7);
     const gaps = Array.from({ length: 300 }, () => {
