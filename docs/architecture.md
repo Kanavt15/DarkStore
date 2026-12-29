@@ -54,7 +54,6 @@ inventory by product. That is what rules out deadlocks.
 2. Insert the provider's event ID and apply the change in one transaction. A duplicate
    hits the unique constraint and does nothing.
 3. Payment status only moves forward, so a late `failed` cannot undo `captured`.
-
 4. Applying an event is itself repeatable, because resending one by hand gives it a new ID.
 
 If money arrives after the reservation expired, the order takes the stock again if it
@@ -75,10 +74,10 @@ queue, then marks them published, four times a second. A crash in between causes
 never a loss. If a worker dies while handling an event, another takes it over within about
 eight seconds.
 
-| Consumer   | What it does                                    | Why a repeat is harmless                                             |
-| ---------- | ----------------------------------------------- | -------------------------------------------------------------------- |
-| `demand`   | Adds paid units to `hourly_demand`              | The event ID is saved in the same transaction as the count           |
-| `realtime` | Tells open pages that an order or queue changed | It carries no data to apply; pages ask the API once more than needed |
+| Consumer   | What it does                            | Why a repeat is harmless                                             |
+| ---------- | --------------------------------------- | -------------------------------------------------------------------- |
+| `demand`   | Adds paid units to `hourly_demand`      | The event ID is saved in the same transaction as the count           |
+| `realtime` | Tells open pages that something changed | It carries no data to apply; pages ask the API once more than needed |
 
 Redis writes each queued event to disk before confirming it (`appendfsync always`). With the
 default of once a second, a power cut could lose events already marked as published.
@@ -91,6 +90,9 @@ default of once a second, a power cut could lose events already marked as publis
   signed-in user, and nothing listens for messages from clients. The rooms are defined next
   to `canViewOrder`, and a test checks that both give the same answer for every kind of user.
 - Pickers only hear that the queue changed, because they may not see customers' orders.
+- Managers also hear about every item that is checked, which moves pickers on the map.
+  Customers do not, because a missing item is only certain once the order is packed.
+- However many messages arrive, a page refetches at most once a second.
 - A socket is closed when its session expires. The page then renews the session and
   reconnects, so signing someone out reaches sockets as well as requests.
 - On every connect, pages refetch what they show. If an API server loses Redis for a while,
@@ -110,10 +112,45 @@ default of once a second, a power cut could lose events already marked as publis
 
 ## Picking routes
 
-Breadth-first search on the store grid gives walking distances. Nearest-neighbour builds a
-first route and 2-opt improves it. This gives a good route, not a guaranteed shortest one.
-Every trip is a batch, even when it covers a single order. Until this is built (phase 4),
-items are listed by shelf code.
+[`packages/routing`](../packages/routing/src) is plain functions without a database, so it is
+tested on hundreds of random orders. The store is a grid of floor, shelves and walls.
+
+1. Breadth-first search gives the walking distance between any two cells.
+2. Items on the same shelf become one stop.
+3. 2-opt improves several starting routes, and the shortest result wins. One comes from
+   nearest-neighbour. The others are the cart order and, for several orders, their separate
+   routes one after the other.
+
+The result is a good route, not a guaranteed shortest one. Tests compare it with an exact
+solver on small orders. Because cart order and separate trips are among the starting routes,
+it is never longer than either, and those are the two distances it is compared with. The
+[README](../README.md#picking-routes) has the numbers.
+
+The route and all three distances are saved when the trip starts. If an order is called off
+on the way, the others keep their route and its stops are skipped.
+
+### Batching
+
+Every trip is a batch, even when it covers a single order. A trip holds up to three orders
+of at most six units each, twelve units in total. A larger order is picked alone. The
+suggested trip always starts with the oldest order, so batching never makes one wait for a
+better match.
+
+Each order has its own numbered bag and is packed as soon as its items are done. The picker
+sends the list of orders to start. The API locks them in ID order, so overlapping requests
+cannot deadlock, and leaves out any that were taken or cancelled in the meantime. If none
+are left, the picker is told so.
+
+## Manager's view
+
+- The board shows open orders with the earliest promise first. An order is delayed when its
+  promised time has passed.
+- A picker's position is **simulated**. The server knows only which item was checked last and
+  when. From there, the page moves the picker along the planned route at 1.4 metres a second
+  and stops at the next shelf until its item is checked.
+- The 3D map is loaded only where it is shown and redrawn only when something changes. The
+  same information is on a flat plan, which people can choose and which replaces the 3D map
+  if WebGL is missing, its code cannot be loaded, or the graphics context is lost.
 
 ## Order state machine
 
@@ -133,7 +170,7 @@ PENDING_PAYMENT ─► PAID ─► PICKING ─► PACKED ─► OUT_FOR_DELIVERY
 | PENDING_PAYMENT → EXPIRED             | 10-minute sweep                            | `reserved -= q`                  |
 | EXPIRED → PAID                        | Late payment, stock available              | `reserved += q`                  |
 | EXPIRED → REFUNDED                    | Late payment, stock gone, refund completed | None                             |
-| PAID → PICKING                        | Picker accepts                             | None                             |
+| PAID → PICKING                        | Picker starts a trip with it               | None                             |
 | _(item found or missing)_             | Picker; can be corrected until packed      | None                             |
 | PICKING → PACKED                      | Picker, once every item is resolved        | `on_hand -= q`, `reserved -= q`  |
 | PACKED → OUT_FOR_DELIVERY → DELIVERED | Simulated                                  | None                             |
