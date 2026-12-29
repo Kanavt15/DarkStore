@@ -7,8 +7,8 @@ const RELAY_BATCH = 100;
 
 export const storeEventSchema = z.object({
   id: z.uuid(),
-  /** A refund can move on while the order keeps its status, so it has its own event. */
-  type: z.enum(['order.status_changed', 'order.refund_changed']),
+  /** Refunds move on, and items get checked, while the order keeps its status. */
+  type: z.enum(['order.status_changed', 'order.refund_changed', 'order.item_checked']),
   payload: z.object({
     orderId: z.uuid(),
     storeId: z.uuid(),

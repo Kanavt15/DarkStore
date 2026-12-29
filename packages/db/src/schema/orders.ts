@@ -95,6 +95,8 @@ export const orderItems = pgTable(
     productId: uuid('product_id')
       .notNull()
       .references(() => products.id),
+    /** Place in the cart, from 0. Optimized routes are compared with picking in this order. */
+    position: integer('position').notNull(),
     name: text('name').notNull(),
     unit: text('unit').notNull(),
     unitPricePaise: integer('unit_price_paise').notNull(),
@@ -105,6 +107,7 @@ export const orderItems = pgTable(
   },
   (t) => [
     unique('order_items_order_product_unique').on(t.orderId, t.productId),
+    unique('order_items_order_position_unique').on(t.orderId, t.position),
     check('order_items_price_positive', sql`${t.unitPricePaise} > 0`),
     check('order_items_qty_positive', sql`${t.qty} > 0`),
     check(

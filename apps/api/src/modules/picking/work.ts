@@ -1,15 +1,9 @@
 import type { PickerWork } from '@darkstore/contracts';
-import {
-  inventory,
-  orderItems,
-  orders,
-  pickBatches,
-  shelves,
-  stores,
-  type Database,
-} from '@darkstore/db';
+import { orderItems, orders, pickBatches, stores, type Database } from '@darkstore/db';
+import { suggestTrip } from '@darkstore/routing';
 import { and, asc, count, desc, eq, sql } from 'drizzle-orm';
 import { HttpError } from '../../platform/errors';
+import { loadTrips, type Trip, type TripOrder } from './trips';
 
 const QUEUE_LIMIT = 50;
 
@@ -20,17 +14,18 @@ export interface Picker {
 
 /** What one picker sees: their trip, if they are on one, and the orders waiting. */
 export async function describeWork(db: Database, picker: Picker): Promise<PickerWork> {
-  const [[store], [lastBatch], waiting] = await Promise.all([
+  const latestTrip = db
+    .select({ id: pickBatches.id })
+    .from(pickBatches)
+    .where(eq(pickBatches.pickerId, picker.id))
+    .orderBy(desc(pickBatches.createdAt))
+    .limit(1);
+  const [[store], [trip], rows] = await Promise.all([
     db
       .select({ id: stores.id, name: stores.name })
       .from(stores)
       .where(eq(stores.id, picker.storeId)),
-    db
-      .select({ id: pickBatches.id, status: pickBatches.status })
-      .from(pickBatches)
-      .where(eq(pickBatches.pickerId, picker.id))
-      .orderBy(desc(pickBatches.createdAt))
-      .limit(1),
+    loadTrips(db, eq(pickBatches.id, latestTrip)),
     db
       .select({
         id: orders.id,
@@ -47,52 +42,36 @@ export async function describeWork(db: Database, picker: Picker): Promise<Picker
   ]);
   if (!store) throw new HttpError(404, 'STORE_NOT_FOUND', 'Your store no longer exists');
 
+  const waiting = rows.map((order) => ({ ...order, promisedAt: order.promisedAt!.toISOString() }));
   return {
     store,
-    pick: lastBatch?.status === 'ACTIVE' ? await describeTrip(db, lastBatch.id) : null,
-    cancelledOrderIds:
-      lastBatch?.status === 'CANCELLED' ? await ordersCalledOff(db, lastBatch.id) : [],
-    waiting: waiting.map((order) => ({ ...order, promisedAt: order.promisedAt!.toISOString() })),
+    // With no order left to pick, the trip is over.
+    pick: trip && trip.items.length > 0 ? describeTrip(trip) : null,
+    calledOff: (trip?.orders ?? []).filter(isCalledOff).map(({ id, bag }) => ({ id, bag })),
+    waiting,
+    suggested: suggestTrip(waiting).map((order) => order.id),
   };
 }
 
-async function describeTrip(db: Database, batchId: string): Promise<PickerWork['pick']> {
-  const lines = await db
-    .select({
-      promisedAt: orders.promisedAt,
-      resolvedAt: orderItems.resolvedAt,
-      item: {
-        id: orderItems.id,
-        orderId: orderItems.orderId,
-        name: orderItems.name,
-        unit: orderItems.unit,
-        shelfCode: shelves.code,
-        qty: orderItems.qty,
-        pickedQty: orderItems.pickedQty,
-        missingQty: orderItems.missingQty,
-      },
-    })
-    .from(orders)
-    .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
-    .innerJoin(
-      inventory,
-      and(eq(inventory.storeId, orders.storeId), eq(inventory.productId, orderItems.productId)),
-    )
-    .innerJoin(shelves, eq(shelves.id, inventory.shelfId))
-    .where(and(eq(orders.batchId, batchId), eq(orders.status, 'PICKING')))
-    .orderBy(asc(shelves.code), asc(orderItems.name), asc(orderItems.id));
-  // The last order can be packed or cancelled between the two queries.
-  if (lines.length === 0) return null;
-
-  const promises = new Map(lines.map(({ item, promisedAt }) => [item.orderId, promisedAt!]));
+function describeTrip(trip: Trip): NonNullable<PickerWork['pick']> {
   return {
-    id: batchId,
-    orders: [...promises].map(([id, promisedAt]) => ({ id, promisedAt: promisedAt.toISOString() })),
-    items: lines.map(({ item, resolvedAt }) => ({ ...item, isResolved: resolvedAt !== null })),
+    id: trip.id,
+    orders: trip.orders
+      .filter((order) => order.status === 'PICKING')
+      .map(({ id, bag, promisedAt }) => ({ id, bag, promisedAt: promisedAt.toISOString() })),
+    bagCount: trip.orders.length,
+    items: trip.items.map(({ resolvedAt, cell: _cell, ...item }) => ({
+      ...item,
+      isResolved: resolvedAt !== null,
+    })),
+    walk: trip.walk,
+    distance: trip.distance,
+    cartOrderDistance: trip.cartOrderDistance,
   };
 }
 
-async function ordersCalledOff(db: Database, batchId: string): Promise<string[]> {
-  const rows = await db.select({ id: orders.id }).from(orders).where(eq(orders.batchId, batchId));
-  return rows.map(({ id }) => id);
+/** An order also ends as cancelled when none of it was found, and then nothing goes back. */
+function isCalledOff({ status, items }: TripOrder): boolean {
+  if (status !== 'CANCELLED' && status !== 'REFUNDED') return false;
+  return items.some((item) => item.resolvedAt === null || item.pickedQty > 0);
 }

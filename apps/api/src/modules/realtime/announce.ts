@@ -2,7 +2,7 @@ import type { OrderStatus, ServerToClientEvents } from '@darkstore/contracts';
 import { Emitter } from '@socket.io/redis-emitter';
 import type { Redis } from 'ioredis';
 import type { Consumer } from '../events/queue';
-import { orderRooms, pickerRoom } from '../orders/policy';
+import { managerRoom, orderRooms, pickerRoom } from '../orders/policy';
 
 /** Shared by the servers holding the sockets and the workers sending to them. */
 export const socketKey = (prefix: string) => `${prefix}:socket`;
@@ -36,6 +36,11 @@ export const realtimeConsumer =
   (announce: Announce): Consumer =>
   async ({ type, payload }) => {
     const { orderId, storeId, version, status } = payload;
+    if (type === 'order.item_checked') {
+      // The customer hears about missing items once the order is packed and it is certain.
+      await announce([managerRoom(storeId)], 'floor.changed');
+      return;
+    }
     await announce(orderRooms(payload), 'order.changed', { orderId, version, status });
     if (type === 'order.status_changed' && PICKER_STATUSES.includes(status)) {
       await announce([pickerRoom(storeId)], 'queue.changed');

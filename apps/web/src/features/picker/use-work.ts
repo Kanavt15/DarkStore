@@ -34,8 +34,8 @@ function useWorkAction<Input>(request: (input: Input) => { path: string; body?: 
   });
 }
 
-export const useAcceptOrder = () =>
-  useWorkAction((orderId: string) => ({ path: `orders/${orderId}/accept` }));
+export const useStartTrip = () =>
+  useWorkAction((orderIds: string[]) => ({ path: 'trips', body: { orderIds } }));
 
 export const usePackOrder = () =>
   useWorkAction((orderId: string) => ({ path: `orders/${orderId}/pack` }));

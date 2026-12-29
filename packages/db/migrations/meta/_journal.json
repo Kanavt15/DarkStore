@@ -29,6 +29,13 @@
       "when": 1798572887625,
       "tag": "0003_picking_and_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798577178273,
+      "tag": "0004_cart_position",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
-import type { PickItem, PickTrip } from '@darkstore/contracts';
-import { useState, type MouseEvent, type Ref } from 'react';
+import type { BaggedOrder, PickItem, PickTrip } from '@darkstore/contracts';
+import { createContext, useContext, useMemo, useState, type MouseEvent, type Ref } from 'react';
 import { Button } from '@/components/button';
 import { ShelfTag } from '@/components/shelf-tag';
 import { LoadFailed, Loading } from '@/components/states';
@@ -10,49 +10,78 @@ import { shortId } from '@/lib/short-id';
 import { useNow } from '@/lib/use-now';
 import { usePackOrder, useResolveItem } from './use-work';
 
-export function Trip({ trip, heading }: { trip: PickTrip; heading: Ref<HTMLHeadingElement> }) {
+/** The bag an item belongs in, or nothing when the trip is for one order. */
+const BagContext = createContext<(orderId: string) => number | undefined>(() => undefined);
+const useBag = (orderId: string) => useContext(BagContext)(orderId);
+
+export function Trip({
+  trip,
+  calledOff,
+  heading,
+}: {
+  trip: PickTrip;
+  calledOff: BaggedOrder[];
+  heading: Ref<HTMLHeadingElement>;
+}) {
   const [chosenId, setChosenId] = useState<string>();
-  const { items } = trip;
-  const order = trip.orders[0]!;
-  const due = timeLeft(order.promisedAt, useNow());
+  const { items, orders, bagCount } = trip;
+  const isBatch = bagCount > 1;
+  const earliest = orders.map((order) => order.promisedAt).sort()[0]!;
+  const due = timeLeft(earliest, useNow());
   const doneCount = items.filter((item) => item.isResolved).length;
   // The picker can jump to any item; otherwise the next open one comes up.
   const current =
     items.find((item) => item.id === chosenId) ?? items.find((item) => !item.isResolved);
 
-  return (
-    // On phones the buttons are fixed to the bottom, within reach of a thumb.
-    <div className="max-lg:pb-48">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6">
-        <h1 ref={heading} tabIndex={-1} className="text-2xl font-extrabold outline-none">
-          Order {shortId(order.id)}
-        </h1>
-        <p className={`text-lg font-bold ${due.isLate ? 'text-fault' : ''}`}>{due.text}</p>
-      </div>
-      <Progress items={items} currentId={current?.id} />
-      <p className="mt-1 text-sm text-steel">
-        {doneCount} of {items.length} done
-      </p>
+  const bagOf = (orderId: string) =>
+    isBatch ? orders.find((order) => order.id === orderId)?.bag : undefined;
 
-      <div className="mt-5 grid grid-cols-[minmax(0,1fr)] items-start gap-8 lg:grid-cols-2">
-        <div className="border-t-8 border-petrol bg-panel p-5">
-          {current ? (
-            <CurrentItem
-              // A fresh start for every item, so a half-made choice never carries over.
-              key={current.id}
-              item={current}
-              onSaved={() => setChosenId(undefined)}
-            />
-          ) : (
-            <Finish orderId={order.id} items={items} />
-          )}
+  return (
+    <BagContext value={bagOf}>
+      {/* On phones the buttons are fixed to the bottom, within reach of a thumb. */}
+      <div className="max-lg:pb-48">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6">
+          <h1 ref={heading} tabIndex={-1} className="text-2xl font-extrabold outline-none">
+            {isBatch ? `${bagCount} orders, ${bagCount} bags` : `Order ${shortId(orders[0]!.id)}`}
+          </h1>
+          <p className={`text-lg font-bold ${due.isLate ? 'text-fault' : ''}`}>{due.text}</p>
         </div>
-        <div className="space-y-6">
-          <ItemList items={items} currentId={current?.id} onChoose={setChosenId} />
-          <Floor items={items} current={current} />
+        <Progress items={items} currentId={current?.id} />
+        <p className="mt-1 text-sm text-steel">
+          {doneCount} of {items.length} done
+        </p>
+        {calledOff.map(({ id, bag }) => (
+          <p key={id} role="alert" className="mt-4 border-l-4 border-fault bg-panel p-4">
+            <strong>Bag {bag} was cancelled.</strong> Put anything in it back on its shelf. This was
+            order {shortId(id)}.
+          </p>
+        ))}
+
+        <div className="mt-5 grid grid-cols-[minmax(0,1fr)] items-start gap-8 lg:grid-cols-2">
+          <div className="border-t-8 border-petrol bg-panel p-5">
+            {current ? (
+              <CurrentItem
+                // A fresh start for every item, so a half-made choice never carries over.
+                key={current.id}
+                item={current}
+                onSaved={() => setChosenId(undefined)}
+              />
+            ) : (
+              <Finish
+                key={orders[0]!.id}
+                order={orders[0]!}
+                items={items}
+                bagsLeft={orders.length}
+              />
+            )}
+          </div>
+          <div className="space-y-6">
+            <ItemList items={items} currentId={current?.id} onChoose={setChosenId} />
+            <Floor trip={trip} current={current} />
+          </div>
         </div>
       </div>
-    </div>
+    </BagContext>
   );
 }
 
@@ -85,6 +114,7 @@ const bigButton = 'min-h-14 w-full text-lg';
 function CurrentItem({ item, onSaved }: { item: PickItem; onSaved: () => void }) {
   const resolve = useResolveItem();
   const [found, setFound] = useState<number>();
+  const bag = useBag(item.orderId);
   const { qty } = item;
 
   const save = (pickedQty: number) =>
@@ -106,7 +136,14 @@ function CurrentItem({ item, onSaved }: { item: PickItem; onSaved: () => void })
         </p>
         <h2 className="mt-4 text-2xl leading-snug font-bold">{item.name}</h2>
         <p className="text-steel">{item.unit}</p>
-        <p className="mt-3 text-2xl font-extrabold">Take {qty}</p>
+        <p className="mt-3 text-2xl font-extrabold">
+          Take {qty}
+          {bag && (
+            <>
+              , put in <BagTag bag={bag} />
+            </>
+          )}
+        </p>
         {item.isResolved && <p className="mt-1 text-steel">Saved as: {outcome(item)}.</p>}
       </div>
 
@@ -180,22 +217,53 @@ function CurrentItem({ item, onSaved }: { item: PickItem; onSaved: () => void })
   );
 }
 
-function Finish({ orderId, items }: { orderId: string; items: PickItem[] }) {
+/** Written the way the picker marks the real bag. */
+function BagTag({ bag }: { bag: number }) {
+  return (
+    <span className="inline-block rounded-sm bg-petrol px-2 pt-1 leading-tight font-bold whitespace-nowrap text-panel">
+      bag {bag}
+    </span>
+  );
+}
+
+/** Packs one order. On a trip with several, the next one follows when this is done. */
+function Finish({
+  order,
+  items,
+  bagsLeft,
+}: {
+  order: BaggedOrder;
+  items: PickItem[];
+  bagsLeft: number;
+}) {
   const pack = usePackOrder();
-  const found = items.reduce((total, item) => total + item.pickedQty, 0);
-  const missing = items.reduce((total, item) => total + item.missingQty, 0);
+  const bag = useBag(order.id);
+  const own = items.filter((item) => item.orderId === order.id);
+  const found = own.reduce((total, item) => total + item.pickedQty, 0);
+  const missing = own.reduce((total, item) => total + item.missingQty, 0);
+  const what = bag ? `bag ${bag}` : 'the bag';
 
   return (
     <>
       <div aria-live="polite">
         <h2 className="text-2xl font-bold">
-          {found === 0 ? 'Nothing was found' : 'Everything is checked'}
+          {found === 0
+            ? `Nothing was found${bag ? ` for bag ${bag}` : ''}`
+            : bag
+              ? `Pack bag ${bag}`
+              : 'Everything is checked'}
         </h2>
+        {bag && (
+          <p className="text-steel">
+            Order {shortId(order.id)}
+            {bagsLeft > 1 && `, ${bagsLeft} bags to go`}
+          </p>
+        )}
         <p className="mt-2">
           {found === 0
             ? 'The order will be cancelled and the customer refunded in full.'
             : missing === 0
-              ? `Pack all ${found} and leave the bag at the packing station.`
+              ? `Pack all ${found} and leave ${what} at the packing station.`
               : `Pack the ${found} you found. The customer is refunded for the ${missing} missing.`}
         </p>
       </div>
@@ -208,9 +276,9 @@ function Finish({ orderId, items }: { orderId: string; items: PickItem[] }) {
         <Button
           className={bigButton}
           disabled={pack.isPending}
-          onClick={() => pack.mutate(orderId)}
+          onClick={() => pack.mutate(order.id)}
         >
-          {found === 0 ? 'Cancel order' : 'Finish packing'}
+          {found === 0 ? 'Cancel order' : bag ? `Finish bag ${bag}` : 'Finish packing'}
         </Button>
       </div>
     </>
@@ -236,35 +304,68 @@ function ItemList({
       <h2 id="all-items" className="text-xl font-bold">
         All items
       </h2>
-      <ul className="mt-2 divide-y divide-line border-y border-line">
+      <p className="text-steel">In the order you walk past them.</p>
+      <ol className="mt-2 divide-y divide-line border-y border-line">
         {items.map((item) => (
-          <li key={item.id}>
-            <button
-              type="button"
-              aria-current={item.id === currentId || undefined}
-              className="flex min-h-14 w-full cursor-pointer scroll-mb-48 items-center gap-4 py-2 text-left hover:bg-panel"
-              onClick={() => onChoose(item.id)}
-            >
-              <ShelfTag code={item.shelfCode} active={item.id === currentId} />
-              <span className="min-w-0 flex-1 leading-snug">
-                {item.name} <span className="whitespace-nowrap text-steel">{item.unit}</span>
-              </span>
-              <span className={`text-right ${item.isResolved ? 'text-steel' : 'font-bold'}`}>
-                {item.isResolved ? outcome(item) : `Take ${item.qty}`}
-              </span>
-            </button>
-          </li>
+          <ItemRow
+            key={item.id}
+            item={item}
+            isCurrent={item.id === currentId}
+            onChoose={() => onChoose(item.id)}
+          />
         ))}
-      </ul>
+      </ol>
     </section>
   );
 }
 
-function Floor({ items, current }: { items: PickItem[]; current: PickItem | undefined }) {
-  const plan = useStorePlan();
-  const open = items.filter((item) => !item.isResolved);
+function ItemRow({
+  item,
+  isCurrent,
+  onChoose,
+}: {
+  item: PickItem;
+  isCurrent: boolean;
+  onChoose: () => void;
+}) {
+  const bag = useBag(item.orderId);
   return (
-    <section aria-label="Floor plan">
+    <li>
+      <button
+        type="button"
+        aria-current={isCurrent || undefined}
+        className="flex min-h-14 w-full cursor-pointer scroll-mb-48 items-center gap-4 py-2 text-left hover:bg-panel"
+        onClick={onChoose}
+      >
+        <ShelfTag code={item.shelfCode} active={isCurrent} />
+        <span className="min-w-0 flex-1 leading-snug">
+          {item.name} <span className="whitespace-nowrap text-steel">{item.unit}</span>
+        </span>
+        <span className={`text-right ${item.isResolved ? 'text-steel' : 'font-bold'}`}>
+          {item.isResolved ? outcome(item) : `Take ${item.qty}`}
+          {bag && <span className="block text-sm font-normal text-steel">bag {bag}</span>}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function Floor({ trip, current }: { trip: PickTrip; current: PickItem | undefined }) {
+  const plan = useStorePlan();
+  const { items, walk, distance, cartOrderDistance } = trip;
+  const open = items.filter((item) => !item.isResolved);
+  const walkers = useMemo(() => [{ id: 'me', name: 'You', walk }], [walk]);
+  return (
+    <section aria-labelledby="route">
+      <h2 id="route" className="text-xl font-bold">
+        Your route
+      </h2>
+      {distance !== null && cartOrderDistance !== null && (
+        <p className="mb-3 text-steel">
+          Optimized route of {distance} m
+          {cartOrderDistance > distance && `, instead of ${cartOrderDistance} m in cart order`}.
+        </p>
+      )}
       {plan.isError ? (
         <LoadFailed error={plan.error} onRetry={() => void plan.refetch()} />
       ) : plan.isPending ? (
@@ -274,17 +375,19 @@ function Floor({ items, current }: { items: PickItem[]; current: PickItem | unde
           plan={plan.data}
           flagged={new Set(open.map((item) => item.shelfCode))}
           selected={current?.shelfCode}
+          walkers={walkers}
           description={
             current
-              ? `Floor plan of the store with shelf ${current.shelfCode} marked.`
-              : 'Floor plan of the store. There are no shelves left to visit.'
+              ? `Floor plan of the store with your route. Shelf ${current.shelfCode} is marked.`
+              : 'Floor plan of the store with the way back to the packing station.'
           }
         />
       )}
       {open.length > 0 && (
         <p className="mt-2 flex items-center gap-2 text-sm text-steel">
-          <span aria-hidden className="size-3.5 bg-tape" />
-          Still to visit. The outlined shelf is the current one.
+          <span aria-hidden className="size-3.5 shrink-0 bg-tape" />
+          Still to visit. The outlined shelf is the current one. Your position is simulated from the
+          items you checked.
         </p>
       )}
     </section>

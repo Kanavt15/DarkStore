@@ -24,7 +24,7 @@ export function canViewOrder(user: AuthUser, order: OrderOwners): boolean {
 }
 
 const customerRoom = (customerId: string) => `customer:${customerId}`;
-const managerRoom = (storeId: string) => `managers:${storeId}`;
+export const managerRoom = (storeId: string) => `managers:${storeId}`;
 export const pickerRoom = (storeId: string) => `pickers:${storeId}`;
 
 /** The rooms a user's sockets are put in. */

@@ -28,9 +28,9 @@ export function PickerPage() {
       <Loading label="Loading your orders" className="h-96" />
     );
   }
-  const { pick } = work.data;
+  const { pick, calledOff } = work.data;
   return pick ? (
-    <Trip key={pick.id} trip={pick} heading={heading} />
+    <Trip key={pick.id} trip={pick} calledOff={calledOff} heading={heading} />
   ) : (
     <OrderQueue work={work.data} heading={heading} />
   );

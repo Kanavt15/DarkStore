@@ -1,7 +1,17 @@
 import type { ResolveItem } from '@darkstore/contracts';
-import { orderItems, pickBatches, type Database, type Transaction } from '@darkstore/db';
-import { asc, eq, sql } from 'drizzle-orm';
+import {
+  inventory,
+  orderItems,
+  pickBatches,
+  shelves,
+  stores,
+  type Database,
+  type Transaction,
+} from '@darkstore/db';
+import { fitsOneTrip, planTrip } from '@darkstore/routing';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { HttpError } from '../../platform/errors';
+import { recordEvent } from '../events/outbox';
 import { consumeStock } from '../inventory/stock';
 import { lockOrder, transitionOrder, type Actor, type LockedOrder } from '../orders/transitions';
 import { lockPayment, requestFullRefund, requestMissingItemsRefund } from '../payments/apply-event';
@@ -28,29 +38,78 @@ async function lockOwnOrder(tx: Transaction, orderId: string, picker: Picker) {
   return order;
 }
 
-/** Gives a waiting order to a picker. Repeating it after a lost reply is fine. */
-export async function acceptOrder(db: Database, picker: Picker, orderId: string): Promise<void> {
+/**
+ * Sends a picker out for one or more waiting orders. Orders that were taken or cancelled
+ * in the meantime are left out. Repeating the request after a lost reply is fine.
+ */
+export async function startTrip(db: Database, picker: Picker, orderIds: string[]): Promise<void> {
   await db.transaction(async (tx) => {
-    const order = await lockOrder(tx, orderId);
-    if (order?.storeId !== picker.storeId) throw notFound();
-    if (order.status === 'PICKING' && (await isPickedBy(tx, order, picker))) return;
-    if (order.status !== 'PAID') {
+    const waiting: LockedOrder[] = [];
+    // Always in ID order, so two pickers after the same orders cannot wait for each other.
+    for (const orderId of [...orderIds].sort()) {
+      const order = await lockOrder(tx, orderId);
+      if (order?.storeId !== picker.storeId) throw notFound();
+      if (order.status === 'PICKING' && (await isPickedBy(tx, order, picker))) return;
+      if (order.status === 'PAID') waiting.push(order);
+    }
+    if (waiting.length === 0) {
       throw new HttpError(409, 'ORDER_NOT_WAITING', 'This order was taken or cancelled');
     }
+
+    const plan = await planOrders(tx, picker.storeId, waiting);
     // A unique index allows each picker one active trip, even if two requests race.
     const [batch] = await tx
       .insert(pickBatches)
-      .values({ storeId: picker.storeId, pickerId: picker.id })
+      .values({ ...plan, storeId: picker.storeId, pickerId: picker.id })
       .onConflictDoNothing()
       .returning({ id: pickBatches.id });
     if (!batch) {
-      throw new HttpError(409, 'ALREADY_PICKING', 'Finish the order you are picking first');
+      throw new HttpError(409, 'ALREADY_PICKING', 'Finish the trip you are on first');
     }
-    await transitionOrder(tx, order, 'PICKING', {
-      actor: actor(picker),
-      set: { batchId: batch.id },
-    });
+    for (const order of waiting) {
+      await transitionOrder(tx, order, 'PICKING', {
+        actor: actor(picker),
+        set: { batchId: batch.id },
+      });
+    }
   });
+}
+
+async function planOrders(tx: Transaction, storeId: string, waiting: LockedOrder[]) {
+  const [store] = await tx
+    .select({ layout: stores.layout })
+    .from(stores)
+    .where(eq(stores.id, storeId));
+  const lines = await tx
+    .select({
+      orderId: orderItems.orderId,
+      qty: orderItems.qty,
+      itemId: orderItems.id,
+      shelfId: shelves.id,
+      cell: { x: shelves.accessX, y: shelves.accessY },
+    })
+    .from(orderItems)
+    .innerJoin(
+      inventory,
+      and(eq(inventory.storeId, storeId), eq(inventory.productId, orderItems.productId)),
+    )
+    .innerJoin(shelves, eq(shelves.id, inventory.shelfId))
+    .where(
+      inArray(
+        orderItems.orderId,
+        waiting.map((order) => order.id),
+      ),
+    )
+    .orderBy(asc(orderItems.position));
+
+  const byAge = [...waiting].sort((a, b) => a.paidAt!.getTime() - b.paidAt!.getTime());
+  const linesOf = byAge.map(({ id }) => lines.filter((line) => line.orderId === id));
+  const units = linesOf.map((items) => items.reduce((total, { qty }) => total + qty, 0));
+  if (!fitsOneTrip(units)) {
+    throw new HttpError(400, 'TRIP_TOO_BIG', 'Those orders are too much for one trip');
+  }
+  const { stops, ...distances } = planTrip(store!.layout, linesOf);
+  return { ...distances, route: stops.map(({ shelfId, itemIds }) => ({ shelfId, itemIds })) };
 }
 
 /** Saves how much of an item was found. It can be corrected until the order is packed. */
@@ -74,6 +133,7 @@ export async function resolveItem(
       .update(orderItems)
       .set({ pickedQty, missingQty, resolvedAt: sql`now()` })
       .where(eq(orderItems.id, itemId));
+    await recordEvent(tx, 'order.item_checked', order);
   });
 }
 

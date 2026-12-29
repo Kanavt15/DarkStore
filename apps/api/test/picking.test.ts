@@ -4,13 +4,16 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { sendDueRefunds } from '../src/modules/payments/refund-sweep';
 import { startTestApp, type TestApp } from './helpers';
-import { expectStockToBalance, openShop, type ErrorBody, type Shop } from './shop-helpers';
+import { errorCode, pickerActions, type Staff } from './picker-helpers';
+import { expectStockToBalance, openShop, type Shop } from './shop-helpers';
 
 let api: TestApp;
 let shop: Shop;
+let app: ReturnType<typeof pickerActions>;
 beforeAll(async () => {
   api = await startTestApp();
   shop = await openShop(api);
+  app = pickerActions(shop);
 });
 afterEach(() => expectStockToBalance(api));
 afterAll(async () => {
@@ -18,23 +21,6 @@ afterAll(async () => {
   await api.stop();
 });
 
-type Staff = Awaited<ReturnType<Shop['staff']>>;
-const errorCode = (response: { body: unknown }) => (response.body as ErrorBody).error.code;
-
-const accept = (picker: Staff, orderId: string) =>
-  shop.call('POST', `/api/picker/orders/${orderId}/accept`, { cookie: picker.cookie });
-const pack = (picker: Staff, orderId: string) =>
-  shop.call('POST', `/api/picker/orders/${orderId}/pack`, { cookie: picker.cookie });
-const resolve = (picker: Staff, itemId: string, pickedQty: number, missingQty: number) =>
-  shop.call('POST', `/api/picker/items/${itemId}/resolve`, {
-    cookie: picker.cookie,
-    body: { pickedQty, missingQty },
-  });
-const workOf = async (picker: Staff) => {
-  const response = await shop.call('GET', '/api/picker/work', { cookie: picker.cookie });
-  expect(response.status).toBe(200);
-  return response.body as PickerWork;
-};
 const batchesOf = (picker: Staff) =>
   api.db.select().from(pickBatches).where(eq(pickBatches.pickerId, picker.id));
 const statusOf = async (orderId: string) => {
@@ -46,7 +32,7 @@ const statusOf = async (orderId: string) => {
 async function startPick(quantities: number[]) {
   const order = await shop.paidOrder(quantities);
   const picker = await shop.staff('PICKER');
-  const response = await accept(picker, order.orderId);
+  const response = await app.start(picker, order.orderId);
   expect(response.status).toBe(200);
   const rows = await api.db.query.orderItems.findMany({
     where: (item, { eq: is }) => is(item.orderId, order.orderId),
@@ -61,7 +47,7 @@ describe('the queue', () => {
     const unpaid = await shop.unpaidOrder();
     const first = await shop.paidOrder([2, 1]);
     const second = await shop.paidOrder([1]);
-    const work = await workOf(await shop.staff('PICKER'));
+    const work = await app.workOf(await shop.staff('PICKER'));
 
     const ids = work.waiting.map((order) => order.id);
     expect(ids).not.toContain(unpaid.orderId);
@@ -73,7 +59,7 @@ describe('the queue', () => {
       unitCount: 3,
       promisedAt: expect.any(String) as string,
     });
-    expect(work).toMatchObject({ pick: null, cancelledOrderIds: [] });
+    expect(work).toMatchObject({ pick: null, calledOff: [] });
   });
 
   it('is empty for a picker of another store, who cannot take the order either', async () => {
@@ -83,29 +69,28 @@ describe('the queue', () => {
       .values({ name: 'Another store', layout: { rows: ['###', '#P#', '###'] } })
       .returning();
     const outsider = await shop.staff('PICKER', other!.id);
-    expect((await workOf(outsider)).waiting).toEqual([]);
-    expect((await accept(outsider, orderId)).status).toBe(404);
+    expect((await app.workOf(outsider)).waiting).toEqual([]);
+    expect((await app.start(outsider, orderId)).status).toBe(404);
     expect(await statusOf(orderId)).toBe('PAID');
   });
 });
 
 describe('accepting', () => {
-  it('gives the picker their items sorted by shelf', async () => {
+  it('gives the picker everything on the order', async () => {
     const { work, orderId, picker } = await startPick([2, 1, 3]);
-    const codes = work.pick!.items.map((item) => item.shelfCode);
-    expect(work.pick!.orders.map((order) => order.id)).toEqual([orderId]);
-    expect(codes).toHaveLength(3);
-    expect(codes).toEqual([...codes].sort());
+    expect(work.pick!.orders).toMatchObject([{ id: orderId, bag: 1 }]);
+    expect(work.pick!.bagCount).toBe(1);
+    expect(work.pick!.items.map((item) => item.qty).sort()).toEqual([1, 2, 3]);
     expect(work.pick!.items.every((item) => !item.isResolved)).toBe(true);
     expect(await statusOf(orderId)).toBe('PICKING');
     // The same after a reload.
-    expect(await workOf(picker)).toEqual(work);
+    expect(await app.workOf(picker)).toEqual(work);
   });
 
   it('lets exactly one of many pickers have an order', async () => {
     const { orderId } = await shop.paidOrder([1]);
     const pickers = await Promise.all(Array.from({ length: 10 }, () => shop.staff('PICKER')));
-    const responses = await Promise.all(pickers.map((picker) => accept(picker, orderId)));
+    const responses = await Promise.all(pickers.map((picker) => app.start(picker, orderId)));
 
     expect(responses.filter((response) => response.status === 200)).toHaveLength(1);
     const refused = responses.filter((response) => response.status !== 200);
@@ -114,10 +99,10 @@ describe('accepting', () => {
     expect(batches.flat()).toHaveLength(1);
   });
 
-  it('lets a picker hold one order at a time, even when they ask for several at once', async () => {
+  it('lets a picker make one trip at a time, even when they ask for several at once', async () => {
     const waiting = await Promise.all(Array.from({ length: 5 }, () => shop.paidOrder([1])));
     const picker = await shop.staff('PICKER');
-    const responses = await Promise.all(waiting.map(({ orderId }) => accept(picker, orderId)));
+    const responses = await Promise.all(waiting.map(({ orderId }) => app.start(picker, orderId)));
 
     expect(responses.filter((response) => response.status === 200)).toHaveLength(1);
     const statuses = await Promise.all(waiting.map(({ orderId }) => statusOf(orderId)));
@@ -127,7 +112,7 @@ describe('accepting', () => {
 
   it('can be repeated when the answer was lost', async () => {
     const { picker, orderId, work } = await startPick([1]);
-    const again = await accept(picker, orderId);
+    const again = await app.start(picker, orderId);
     expect(again.status).toBe(200);
     expect(again.body).toEqual(work);
     expect(await batchesOf(picker)).toHaveLength(1);
@@ -142,7 +127,7 @@ describe('accepting', () => {
     );
     for (const { buyer, orderId, picker } of taken) {
       const [accepted, cancelled] = await Promise.all([
-        accept(picker, orderId),
+        app.start(picker, orderId),
         shop.call('POST', `/api/orders/${orderId}/cancel`, { cookie: buyer.cookie }),
       ]);
       expect([accepted.status, cancelled.status].sort()).toEqual([200, 409]);
@@ -154,14 +139,14 @@ describe('accepting', () => {
 describe('finding items', () => {
   it('can be corrected until the order is packed', async () => {
     const { picker, itemFor, orderId } = await startPick([3]);
-    await resolve(picker, itemFor(0), 0, 3);
-    const response = await resolve(picker, itemFor(0), 2, 1);
+    await app.resolve(picker, itemFor(0), 0, 3);
+    const response = await app.resolve(picker, itemFor(0), 2, 1);
     expect((response.body as PickerWork).pick!.items).toMatchObject([
       { pickedQty: 2, missingQty: 1, isResolved: true },
     ]);
 
-    expect((await pack(picker, orderId)).status).toBe(200);
-    const late = await resolve(picker, itemFor(0), 3, 0);
+    expect((await app.pack(picker, orderId)).status).toBe(200);
+    const late = await app.resolve(picker, itemFor(0), 3, 0);
     expect(late.status).toBe(409);
     expect(errorCode(late)).toBe('PICK_CLOSED');
   });
@@ -175,25 +160,25 @@ describe('finding items', () => {
       [4, -1],
       [1.5, 1.5],
     ] as const) {
-      expect((await resolve(picker, itemFor(0), found, missing)).status).toBe(400);
+      expect((await app.resolve(picker, itemFor(0), found, missing)).status).toBe(400);
     }
-    expect((await workOf(picker)).pick!.items[0]).toMatchObject({ isResolved: false });
+    expect((await app.workOf(picker)).pick!.items[0]).toMatchObject({ isResolved: false });
   });
 
   it("is refused on another picker's order", async () => {
     const { picker, itemFor, orderId } = await startPick([1]);
     const colleague = await shop.staff('PICKER');
-    expect((await resolve(colleague, itemFor(0), 1, 0)).status).toBe(404);
-    expect((await pack(colleague, orderId)).status).toBe(404);
-    expect((await workOf(picker)).pick!.items[0]).toMatchObject({ isResolved: false });
+    expect((await app.resolve(colleague, itemFor(0), 1, 0)).status).toBe(404);
+    expect((await app.pack(colleague, orderId)).status).toBe(404);
+    expect((await app.workOf(picker)).pick!.items[0]).toMatchObject({ isResolved: false });
   });
 });
 
 describe('packing', () => {
   it('waits until every item has an answer', async () => {
     const { picker, itemFor, orderId } = await startPick([1, 1]);
-    await resolve(picker, itemFor(0), 1, 0);
-    const response = await pack(picker, orderId);
+    await app.resolve(picker, itemFor(0), 1, 0);
+    const response = await app.pack(picker, orderId);
     expect(response.status).toBe(409);
     expect(errorCode(response)).toBe('ITEMS_LEFT');
     expect(await statusOf(orderId)).toBe('PICKING');
@@ -202,11 +187,11 @@ describe('packing', () => {
   it('takes the units off the books once, however often it is sent', async () => {
     const { picker, itemFor, orderId, productIds } = await startPick([4]);
     expect(await shop.stockOf(productIds[0]!)).toEqual({ onHand: 10, reserved: 4 });
-    await resolve(picker, itemFor(0), 4, 0);
+    await app.resolve(picker, itemFor(0), 4, 0);
     // Nothing moves before the order is packed.
     expect(await shop.stockOf(productIds[0]!)).toEqual({ onHand: 10, reserved: 4 });
 
-    const responses = await Promise.all(Array.from({ length: 5 }, () => pack(picker, orderId)));
+    const responses = await Promise.all(Array.from({ length: 5 }, () => app.pack(picker, orderId)));
     expect(responses.map((response) => response.status)).toEqual([200, 200, 200, 200, 200]);
     expect(await shop.stockOf(productIds[0]!)).toEqual({ onHand: 6, reserved: 0 });
     expect(await batchesOf(picker)).toMatchObject([{ status: 'COMPLETED' }]);
@@ -218,18 +203,18 @@ describe('packing', () => {
 
     // The picker is free for the next order.
     const next = await shop.paidOrder([1]);
-    expect((await accept(picker, next.orderId)).status).toBe(200);
+    expect((await app.start(picker, next.orderId)).status).toBe(200);
   });
 
   it('refunds missing items and corrects the shelf count', async () => {
     const { picker, itemFor, orderId, productIds, buyer } = await startPick([3, 1]);
-    await resolve(picker, itemFor(0), 1, 2);
+    await app.resolve(picker, itemFor(0), 1, 2);
     // The customer hears about it only once it is certain.
     expect((await shop.getOrder(buyer, orderId)).items.map((item) => item.missingQty)).toEqual([
       0, 0,
     ]);
-    await resolve(picker, itemFor(1), 1, 0);
-    await pack(picker, orderId);
+    await app.resolve(picker, itemFor(1), 1, 0);
+    await app.pack(picker, orderId);
 
     const order = await shop.getOrder(buyer, orderId);
     expect(order).toMatchObject({
@@ -262,10 +247,10 @@ describe('packing', () => {
 
   it('cancels and fully refunds an order when nothing was found', async () => {
     const { picker, itemFor, orderId, buyer, productIds } = await startPick([2]);
-    await resolve(picker, itemFor(0), 0, 2);
-    const response = await pack(picker, orderId);
+    await app.resolve(picker, itemFor(0), 0, 2);
+    const response = await app.pack(picker, orderId);
     // This trip was finished, not called off, so there is nothing to put back.
-    expect(response.body).toMatchObject({ pick: null, cancelledOrderIds: [] });
+    expect(response.body).toMatchObject({ pick: null, calledOff: [] });
 
     const order: OrderDetail = await shop.getOrder(buyer, orderId);
     expect(order).toMatchObject({

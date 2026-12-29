@@ -1,4 +1,3 @@
-import type { Cell } from '@darkstore/contracts';
 import { sql } from 'drizzle-orm';
 import { index, integer, jsonb, pgEnum, pgTable, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, id, time } from './columns';
@@ -7,14 +6,13 @@ import { users } from './users';
 
 export const pickBatchStatus = pgEnum('pick_batch_status', ['ACTIVE', 'COMPLETED', 'CANCELLED']);
 
-export interface PickRoute {
-  /** Shelf visits in walking order. */
-  stops: { shelfId: string; cell: Cell; orderItemIds: string[] }[];
-  /** Every cell walked, starting and ending at the packing station. */
-  path: Cell[];
-}
+/** Shelf visits in walking order. */
+export type PickRoute = { shelfId: string; itemIds: string[] }[];
 
-/** One picker's trip through the shelves, covering one or more orders. Distances are in cells. */
+/**
+ * One picker's trip through the shelves, covering one or more orders. Distances are the
+ * planned walk in metres, from the packing station and back.
+ */
 export const pickBatches = pgTable(
   'pick_batches',
   {
@@ -28,9 +26,9 @@ export const pickBatches = pgTable(
     status: pickBatchStatus('status').notNull().default('ACTIVE'),
     route: jsonb('route').$type<PickRoute>(),
     distance: integer('distance'),
-    /** The same stops visited in cart order. */
+    /** The same shelves in the order the items were added to the cart. */
     cartOrderDistance: integer('cart_order_distance'),
-    /** Each order picked on its own optimized trip. */
+    /** One optimized trip per order. */
     unbatchedDistance: integer('unbatched_distance'),
     createdAt: createdAt(),
     completedAt: time('completed_at'),

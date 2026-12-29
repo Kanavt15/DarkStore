@@ -116,9 +116,10 @@ export async function placeOrder(
       { type: 'CUSTOMER', id: customerId },
     );
     await tx.insert(orderItems).values(
-      lines.map(({ productId, name, unit, pricePaise, qty }) => ({
+      lines.map(({ productId, name, unit, pricePaise, qty }, position) => ({
         orderId: order.id,
         productId,
+        position,
         name,
         unit,
         unitPricePaise: pricePaise,

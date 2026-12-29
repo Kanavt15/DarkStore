@@ -36,7 +36,7 @@ describe("another customer's order", () => {
     const before = await orderRow();
     // Taken from the app itself, so a new order endpoint is covered as soon as it exists.
     const routes = api.routes.filter((route) => route.path.includes(':orderId'));
-    expect(routes.length).toBeGreaterThanOrEqual(7);
+    expect(routes.length).toBeGreaterThanOrEqual(6);
 
     for (const { method, path, access } of routes) {
       const url = path.replace(':orderId', mine.orderId);

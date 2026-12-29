@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import {
   SOCKET_PATH,
   type ClientToServerEvents,
+  type PickerWork,
   type ServerToClientEvents,
 } from '@darkstore/contracts';
 import { stores } from '@darkstore/db';
@@ -17,6 +18,7 @@ import { startSocketServer } from '../src/modules/realtime/socket-server';
 import { connectRedis } from '../src/platform/redis';
 import { startSweep } from '../src/platform/sweeps';
 import { startTestApp, WEB_ORIGIN, type TestApp } from './helpers';
+import { pickerActions } from './picker-helpers';
 import { openShop, type Shop } from './shop-helpers';
 
 type Client = Socket<ServerToClientEvents, ClientToServerEvents>;
@@ -148,6 +150,28 @@ describe('who hears about an order', () => {
     for (const { heard } of outsiders) expect(heard).toEqual([['resync']]);
     // Pickers learn that the queue moved, never which order or whose.
     expect(JSON.stringify(picker.heard)).not.toContain(orderId);
+  });
+
+  it('is only the managers while items are being checked', async () => {
+    const { buyer, orderId } = await shop.paidOrder([2]);
+    const picker = await shop.staff('PICKER');
+    const app = pickerActions(shop);
+    const { body } = await app.start(picker, orderId);
+    const [item] = (body as PickerWork).pick!.items;
+
+    const customer = await listen(buyer);
+    const colleague = await listen(await shop.staff('PICKER'));
+    const manager = await listen(await shop.staff('MANAGER'), 1);
+    await app.resolve(picker, item!.id, 1, 1);
+    await vi.waitFor(() => expect(manager.heard).toContainEqual(['floor.changed']), 5_000);
+    await announce([`customer:${buyer.id}`, `pickers:${api.storeId}`], 'resync');
+    for (const { heard } of [customer, colleague]) {
+      await vi.waitFor(() => expect(heard.at(-1)).toEqual(['resync']));
+      // The start of the trip may still arrive, but nothing about its items.
+      expect(heard.map(([name]) => name)).not.toContain('floor.changed');
+    }
+    const changes = customer.heard.filter(([name]) => name === 'order.changed');
+    expect(changes.every(([, change]) => (change as { version: number }).version <= 3)).toBe(true);
   });
 
   it('ignores messages from another deployment on the same Redis', async () => {

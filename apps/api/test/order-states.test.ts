@@ -1,18 +1,21 @@
-import type { OrderDetail, OrderStatus, PickerWork } from '@darkstore/contracts';
+import type { OrderDetail, OrderStatus } from '@darkstore/contracts';
 import { orderEvents, orderItems, orders, refunds, stockMovements, stores } from '@darkstore/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { simulateDelivery } from '../src/modules/orders/delivery-sweep';
 import { sendDueRefunds } from '../src/modules/payments/refund-sweep';
 import { startTestApp, type TestApp } from './helpers';
+import { pickerActions } from './picker-helpers';
 import { expectStockToBalance, openShop, type Shop } from './shop-helpers';
 
 let api: TestApp;
 let shop: Shop;
+let app: ReturnType<typeof pickerActions>;
 let manager: Awaited<ReturnType<Shop['staff']>>;
 beforeAll(async () => {
   api = await startTestApp();
   shop = await openShop(api);
+  app = pickerActions(shop);
   manager = await shop.staff('MANAGER');
 });
 afterEach(() => expectStockToBalance(api));
@@ -31,15 +34,13 @@ const sweepRefunds = () =>
 async function orderIn(status: 'PICKING' | 'PACKED', qty = 3, missing = 0) {
   const order = await shop.paidOrder([qty]);
   const picker = await shop.staff('PICKER');
-  const post = (path: string, body?: unknown) =>
-    shop.call('POST', `/api/picker/${path}`, { cookie: picker.cookie, body });
-  await post(`orders/${order.orderId}/accept`);
+  await app.start(picker, order.orderId);
   const [item] = await api.db
     .select()
     .from(orderItems)
     .where(eq(orderItems.orderId, order.orderId));
-  await post(`items/${item!.id}/resolve`, { pickedQty: qty - missing, missingQty: missing });
-  if (status === 'PACKED') await post(`orders/${order.orderId}/pack`);
+  await app.resolve(picker, item!.id, qty - missing, missing);
+  if (status === 'PACKED') await app.pack(picker, order.orderId);
   expect((await shop.getOrder(order.buyer, order.orderId)).status).toBe(status);
   return { ...order, picker, productId: order.productIds[0]! };
 }
@@ -103,20 +104,21 @@ describe('cancelling', () => {
     expect(await shop.stockOf(productId)).toEqual({ onHand: 10, reserved: 0 });
 
     // The picker is told what to put back, until they start something else.
-    const work = async () =>
-      (await shop.call('GET', '/api/picker/work', { cookie: picker.cookie })).body as PickerWork;
-    expect(await work()).toMatchObject({ pick: null, cancelledOrderIds: [orderId] });
-    const next = await shop.paidOrder([1]);
-    await shop.call('POST', `/api/picker/orders/${next.orderId}/accept`, {
-      cookie: picker.cookie,
+    expect(await app.workOf(picker)).toMatchObject({
+      pick: null,
+      calledOff: [{ id: orderId, bag: 1 }],
     });
-    expect(await work()).toMatchObject({ cancelledOrderIds: [] });
+    const next = await shop.paidOrder([1]);
+    await app.start(picker, next.orderId);
+    expect(await app.workOf(picker)).toMatchObject({ calledOff: [] });
   });
 
   it('puts a packed order back on the shelf', async () => {
-    const { orderId, productId } = await orderIn('PACKED');
+    const { orderId, productId, picker } = await orderIn('PACKED');
     expect(await shop.stockOf(productId)).toEqual({ onHand: 7, reserved: 0 });
     expect((await cancel(manager, orderId)).status).toBe(200);
+    // Someone has to do that, so the picker who packed it is asked to.
+    expect((await app.workOf(picker)).calledOff).toEqual([{ id: orderId, bag: 1 }]);
     expect(await shop.stockOf(productId)).toEqual({ onHand: 10, reserved: 0 });
     const returned = await api.db
       .select()
