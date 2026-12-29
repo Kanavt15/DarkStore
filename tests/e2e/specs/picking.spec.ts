@@ -64,12 +64,14 @@ test('an order is picked, packed and delivered while the customer watches', asyn
 
 /** Lets a test cut the page's live connection, and counts how often the server accepted one. */
 async function controlSocket(page: Page) {
-  const control = { accepted: 0, isDown: false, drop: () => Promise.resolve() };
-  await page.routeWebSocket(/\/api\/socket/, (route: WebSocketRoute) => {
-    if (control.isDown) {
-      void route.close();
-      return;
-    }
+  const control = {
+    accepted: 0,
+    /** New connections wait for this. */
+    network: Promise.resolve(),
+    drop: () => Promise.resolve(),
+  };
+  await page.routeWebSocket(/\/api\/socket/, async (route: WebSocketRoute) => {
+    await control.network;
     const server = route.connectToServer();
     server.onMessage((message) => {
       // Socket.IO's "connected to the namespace" packet.
@@ -91,15 +93,18 @@ test('a page that lost its connection catches up when it is back', async ({ page
   await placeOrder(page);
   await pay(page);
   await expect.poll(() => socket.accepted).toBeGreaterThan(0);
+  // The page still fetches the order once for its payment, which must not hide the outage.
+  await page.waitForLoadState('networkidle');
 
   const before = socket.accepted;
-  socket.isDown = true;
+  let restoreNetwork = () => {};
+  socket.network = new Promise((resolve) => (restoreNetwork = resolve));
   await socket.drop();
   // Happens elsewhere, so this page is not told.
   const response = await page.request.post(`/api/orders/${orderId(page)}/cancel`);
   expect(response.status()).toBe(200);
   await expect(status(page, 'Paid')).toBeVisible();
-  socket.isDown = false;
+  restoreNetwork();
   await expect(page.getByRole('heading', { level: 1, name: /Cancelled|Refunded/ })).toBeVisible();
   expect(socket.accepted).toBeGreaterThan(before);
 });

@@ -28,6 +28,8 @@ export function openConnection(
     addTrailingSlash: false,
     transports: ['websocket'],
     forceNew: true,
+    // Phones that lose signal can leave an attempt hanging; the default waits 20 seconds.
+    timeout: 5_000,
   });
 
   const stale = new Set<string>();
