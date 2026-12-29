@@ -65,4 +65,21 @@ describe('configuration', () => {
     expect(load).toThrow(/WEB_ORIGINS/);
     expect(load).toThrow(/JWT_SECRET: must be at least 32 characters/);
   });
+
+  const valid = {
+    DATABASE_URL: 'postgres://x',
+    REDIS_URL: 'redis://x',
+    WEB_ORIGINS: WEB_ORIGIN,
+    JWT_SECRET: 'x'.repeat(32),
+  };
+
+  it('refuses live Razorpay keys, even while the mock is in use', () => {
+    expect(() => loadConfig({ ...valid, RAZORPAY_KEY_ID: 'rzp_live_abc' })).toThrow(/test key/);
+  });
+
+  it('needs all three Razorpay values only when Razorpay is chosen', () => {
+    expect(loadConfig({ ...valid, RAZORPAY_KEY_ID: '' }).PAYMENT_PROVIDER).toBe('mock');
+    const chosen = { ...valid, PAYMENT_PROVIDER: 'razorpay', RAZORPAY_KEY_ID: 'rzp_test_abc' };
+    expect(() => loadConfig(chosen)).toThrow(/RAZORPAY_KEY_SECRET.*RAZORPAY_WEBHOOK_SECRET/s);
+  });
 });

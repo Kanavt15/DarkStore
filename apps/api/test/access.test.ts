@@ -24,11 +24,15 @@ describe('route access', () => {
   it('is public only where that was decided on purpose', () => {
     const open = api.routes.filter((route) => route.access === 'public');
     expect(open.map((route) => `${route.method} ${route.path}`).sort()).toEqual([
+      'get /api/catalog/categories',
+      'get /api/catalog/products',
       'get /health/live',
       'get /health/ready',
       'post /api/auth/login',
       'post /api/auth/logout',
       'post /api/auth/refresh',
+      // The caller proves itself with a signature instead of a session.
+      'post /api/webhooks/mock',
     ]);
   });
 

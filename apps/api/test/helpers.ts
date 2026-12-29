@@ -5,6 +5,7 @@ import { pino } from 'pino';
 import request from 'supertest';
 import { inject } from 'vitest';
 import { createApp } from '../src/app';
+import { setUpPayments, type PaymentSetup } from '../src/modules/payments/setup';
 import { loadConfig, type Config } from '../src/platform/config';
 import { connectRedis } from '../src/platform/redis';
 
@@ -12,8 +13,11 @@ export const PASSWORD = 'correct horse battery staple';
 export const WEB_ORIGIN = 'http://localhost:3000';
 
 /** The real app on its own seeded database, with its own Redis key prefix. */
-export async function startTestApp(overrides: Partial<Config> = {}) {
-  const database = await createTestDatabase(inject('templateDatabase'));
+export async function startTestApp(
+  overrides: Partial<Config> = {},
+  options: { payments?: (config: Config) => PaymentSetup } = {},
+) {
+  const database = await createTestDatabase(inject('templateDatabase'), { maxConnections: 20 });
   const seeded = await seedDatabase(database.db, { demoPassword: PASSWORD });
 
   const config: Config = {
@@ -34,7 +38,14 @@ export async function startTestApp(overrides: Partial<Config> = {}) {
     redis.once('error', reject);
   });
 
-  const { app, routes, accessTokens } = createApp({ config, db: database.db, redis, logger });
+  const payments = (options.payments ?? setUpPayments)(config);
+  const { app, routes, accessTokens } = createApp({
+    config,
+    db: database.db,
+    redis,
+    logger,
+    payments,
+  });
 
   return {
     app,
@@ -42,6 +53,8 @@ export async function startTestApp(overrides: Partial<Config> = {}) {
     accessTokens,
     config,
     redis,
+    logger,
+    payments,
     db: database.db,
     storeId: seeded.storeId,
     /** A client that keeps cookies, signed in as one of the demo users. */

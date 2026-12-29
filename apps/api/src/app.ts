@@ -6,8 +6,13 @@ import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import { createAccessTokens } from './modules/auth/access-tokens';
 import { authRoutes } from './modules/auth/routes';
+import { cartRoutes } from './modules/cart/routes';
+import { catalogRoutes } from './modules/catalog/routes';
 import { healthRoutes } from './modules/health/routes';
 import { managerRoutes } from './modules/manager/routes';
+import { orderRoutes } from './modules/orders/routes';
+import { paymentRoutes } from './modules/payments/routes';
+import { setUpPayments, type PaymentSetup } from './modules/payments/setup';
 import { pickingRoutes } from './modules/picking/routes';
 import { storeRoutes } from './modules/store/routes';
 import type { Config } from './platform/config';
@@ -21,6 +26,8 @@ export interface AppDependencies {
   db: Database;
   redis: Redis;
   logger: Logger;
+  /** Tests pass their own; otherwise it is built from the config. */
+  payments?: PaymentSetup;
 }
 
 export function createApp(deps: AppDependencies) {
@@ -30,12 +37,18 @@ export function createApp(deps: AppDependencies) {
     ttlSeconds: config.ACCESS_TOKEN_TTL_SECONDS,
   });
 
+  const shop = { ...deps, payments: deps.payments ?? setUpPayments(config) };
+
   const routes = [
     ...healthRoutes(deps),
     ...authRoutes({ ...deps, accessTokens }),
     ...managerRoutes(deps),
     ...pickingRoutes(deps),
     ...storeRoutes(deps),
+    ...catalogRoutes(deps),
+    ...cartRoutes(deps),
+    ...orderRoutes(shop),
+    ...paymentRoutes(shop),
   ];
 
   const app = express();
@@ -43,7 +56,13 @@ export function createApp(deps: AppDependencies) {
   app.use(requestLogger(logger));
   app.use(helmet());
   app.use(originCheck(config.WEB_ORIGINS));
-  app.use(express.json({ limit: '100kb' }));
+  // Webhook signatures cover the exact bytes sent, so those bodies are left unparsed.
+  app.use('/api/webhooks', express.raw({ type: () => true, limit: '1mb' }));
+  const json = express.json({ limit: '100kb' });
+  app.use((req, res, next) => {
+    if (Buffer.isBuffer(req.body)) next();
+    else json(req, res, next);
+  });
   app.use(cookieParser());
   mountRoutes(app, routes, accessTokens);
   app.use(notFoundHandler);

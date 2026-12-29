@@ -1,8 +1,9 @@
 import type { Role } from '@darkstore/contracts';
 import type { Express, Request, RequestHandler } from 'express';
+import { z } from 'zod';
 import { ACCESS_COOKIE } from '../modules/auth/cookies';
 import type { AccessTokens, AuthUser } from '../modules/auth/access-tokens';
-import { forbidden, unauthenticated } from './errors';
+import { forbidden, HttpError, unauthenticated } from './errors';
 
 declare global {
   // The only way Express's types can be extended.
@@ -36,6 +37,13 @@ export function currentStoreId(req: Request): string {
   const { storeId } = currentUser(req);
   if (!storeId) throw forbidden();
   return storeId;
+}
+
+/** An ID from the path. A malformed one cannot match anything, so it is a plain 404. */
+export function uuidParam(req: Request, name: string): string {
+  const id = z.uuid().safeParse(req.params[name]);
+  if (!id.success) throw new HttpError(404, 'NOT_FOUND', 'There is nothing at this address');
+  return id.data;
 }
 
 function guard(access: Access, tokens: AccessTokens): RequestHandler {

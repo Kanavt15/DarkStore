@@ -1,4 +1,4 @@
-import { ORDER_STATUSES, RESERVATION_STATUSES } from '@darkstore/contracts';
+import { ORDER_STATUSES, RESERVATION_STATUSES, type DeliveryAddress } from '@darkstore/contracts';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -24,14 +24,6 @@ import { users } from './users';
 export const orderStatus = pgEnum('order_status', ORDER_STATUSES);
 export const reservationStatus = pgEnum('reservation_status', RESERVATION_STATUSES);
 export const actorType = pgEnum('actor_type', ['CUSTOMER', 'PICKER', 'MANAGER', 'SYSTEM']);
-
-export interface DeliveryAddress {
-  name: string;
-  phone: string;
-  line1: string;
-  line2?: string;
-  pincode: string;
-}
 
 export const cartItems = pgTable(
   'cart_items',
@@ -89,7 +81,7 @@ export const orders = pgTable(
   ],
 );
 
-/** Name and price are copied from the product, so later edits never change an order. */
+/** Name, unit and price are copied from the product, so later edits never change an order. */
 export const orderItems = pgTable(
   'order_items',
   {
@@ -101,6 +93,7 @@ export const orderItems = pgTable(
       .notNull()
       .references(() => products.id),
     name: text('name').notNull(),
+    unit: text('unit').notNull(),
     unitPricePaise: integer('unit_price_paise').notNull(),
     qty: integer('qty').notNull(),
     pickedQty: integer('picked_qty').notNull().default(0),

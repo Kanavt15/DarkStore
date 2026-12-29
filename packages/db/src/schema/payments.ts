@@ -1,3 +1,4 @@
+import { PAYMENT_PROVIDERS } from '@darkstore/contracts';
 import { sql } from 'drizzle-orm';
 import {
   check,
@@ -14,7 +15,7 @@ import { createdAt, id, time } from './columns';
 import { orders } from './orders';
 import { users } from './users';
 
-export const paymentProvider = pgEnum('payment_provider', ['MOCK', 'RAZORPAY']);
+export const paymentProvider = pgEnum('payment_provider', PAYMENT_PROVIDERS);
 export const paymentStatus = pgEnum('payment_status', ['CREATED', 'FAILED', 'CAPTURED']);
 export const refundStatus = pgEnum('refund_status', ['PENDING', 'PROCESSED', 'FAILED']);
 
@@ -76,13 +77,15 @@ export const refunds = pgTable(
     providerRefundId: text('provider_refund_id').unique(),
     status: refundStatus('status').notNull().default('PENDING'),
     attempts: integer('attempts').notNull().default(0),
+    /** Moved forward when a worker takes the refund, which also keeps other workers off it. */
+    nextAttemptAt: time('next_attempt_at').notNull().defaultNow(),
     createdAt: createdAt(),
   },
   (t) => [
     check('refunds_amount_positive', sql`${t.amountPaise} > 0`),
     index('refunds_payment_idx').on(t.paymentId),
     index('refunds_pending_idx')
-      .on(t.createdAt)
+      .on(t.nextAttemptAt)
       .where(sql`${t.status} = 'PENDING'`),
   ],
 );
