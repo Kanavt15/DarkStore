@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
 import { Button } from '@/components/button';
+import { NavLinks } from '@/components/nav-links';
 import { ShopNav } from '@/features/shop/shop-nav';
 import { LoadFailed, Loading, Notice } from '@/components/states';
 import { ROLE_HOME, ROLE_NAME } from './roles';
@@ -43,6 +44,15 @@ export function AppShell({ role, children }: { role?: Role; children: ReactNode 
             DarkStore OS
           </Link>
           {(!user || user.role === 'CUSTOMER') && <ShopNav />}
+          {user?.role === 'MANAGER' && (
+            <NavLinks
+              label="Store"
+              links={[
+                { href: '/manage', label: 'Store' },
+                { href: '/manage/stock', label: 'Stock' },
+              ]}
+            />
+          )}
           {user === null && (
             <Link
               href={`/login?next=${encodeURIComponent(path)}`}

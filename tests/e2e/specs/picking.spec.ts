@@ -27,10 +27,12 @@ test('an order is picked, packed and delivered while the customer watches', asyn
   const shortId = orderId(page).slice(0, 8);
 
   // Neither page is reloaded from here on.
-  await picker.getByRole('button', { name: `Pick order ${shortId}` }).click();
+  await picker.getByRole('button', { name: new RegExp(`order ${shortId}$`) }).click();
   await expect(status(picker, `Order ${shortId}`)).toBeFocused();
   await expect(status(page, 'Being picked')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Cancel order' })).toHaveCount(0);
+  await expect(picker.getByText(/^Optimized route of \d+ m/)).toBeVisible();
+  await expect(picker.getByRole('img', { name: /with your route/ })).toBeVisible();
   await expectSoundPage(picker);
 
   // One jar found. A double tap must not answer for the next item too.
@@ -96,7 +98,8 @@ test('a page that lost its connection catches up when it is back', async ({ page
   const otherTab = await page.context().newPage();
   await otherTab.goto(page.url());
   await expect(status(otherTab, 'Paid')).toBeVisible();
-  // Fetches still running for the payment must not hide the outage.
+  // Fetches for the payment must not hide the outage. They are up to a second apart.
+  await page.waitForTimeout(1_200);
   await page.waitForLoadState('networkidle');
 
   const before = socket.accepted;

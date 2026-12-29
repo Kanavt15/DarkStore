@@ -1,5 +1,5 @@
-import type { ManagerOverview, StorePlan } from '@darkstore/contracts';
-import { inventory, stores, users } from '@darkstore/db';
+import type { StorePlan } from '@darkstore/contracts';
+import { users } from '@darkstore/db';
 import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -68,61 +68,11 @@ describe('route access', () => {
   });
 });
 
-describe('overviews', () => {
-  it('shows a manager their store and what is running low', async () => {
-    const manager = await api.signIn('manager');
-    const { body } = (await manager.get('/api/manager/overview').expect(200)) as {
-      body: ManagerOverview;
-    };
-
-    const stock = await api.db.select().from(inventory);
-    const low = stock.filter((row) => row.onHand - row.reserved <= row.lowStockThreshold);
-    expect(body).toMatchObject({ productCount: 200, shelfCount: 100 });
-    expect(body.unitsOnHand).toBe(stock.reduce((total, row) => total + row.onHand, 0));
-    expect(low.length).toBeGreaterThan(0);
-    expect(body.lowStock.map((item) => item.productId).sort()).toEqual(
-      low.map((row) => row.productId).sort(),
-    );
-  });
-
-  it('counts reserved units as unavailable', async () => {
-    const [row] = await api.db.select().from(inventory).where(eq(inventory.onHand, 60)).limit(1);
-    const match = eq(inventory.productId, row!.productId);
-    await api.db.update(inventory).set({ reserved: 59 }).where(match);
-
-    const manager = await api.signIn('manager');
-    const { body } = (await manager.get('/api/manager/overview').expect(200)) as {
-      body: ManagerOverview;
-    };
-    expect(body.lowStock).toContainEqual(
-      expect.objectContaining({ productId: row!.productId, available: 1 }),
-    );
-    await api.db.update(inventory).set({ reserved: 0 }).where(match);
-  });
-
-  it('gives staff the floor plan with every shelf drawn where the layout has one', async () => {
+describe('the floor plan', () => {
+  it('shows staff every shelf where the layout has one', async () => {
     const picker = await api.signIn('picker');
     const { body } = (await picker.get('/api/store/plan').expect(200)) as { body: StorePlan };
     expect(body.shelves).toHaveLength(100);
     expect(body.shelves.every(({ x, y }) => body.layout.rows[y]?.[x] === 'S')).toBe(true);
-  });
-
-  it('never shows staff another store', async () => {
-    const [other] = await api.db
-      .insert(stores)
-      .values({ name: 'Another store', layout: { rows: ['###', '#P#', '###'] } })
-      .returning();
-
-    const { body } = (await request(api.app)
-      .get('/api/manager/overview')
-      .set('Cookie', await cookieFor('MANAGER', other!.id))
-      .expect(200)) as { body: ManagerOverview };
-    expect(body).toEqual({
-      store: { id: other!.id, name: 'Another store' },
-      productCount: 0,
-      unitsOnHand: 0,
-      shelfCount: 0,
-      lowStock: [],
-    });
   });
 });

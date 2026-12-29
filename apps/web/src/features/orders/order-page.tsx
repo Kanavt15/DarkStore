@@ -55,7 +55,7 @@ export function OrderPage({ orderId }: { orderId: string }) {
           )}
           <Progress order={order} />
         </div>
-        <Receipt order={order} />
+        <Receipt order={order} title="What you ordered" />
       </div>
     </>
   );
@@ -112,7 +112,7 @@ const NORMAL_PATH: OrderStatus[] = [
 ];
 
 /** What has happened so far, then what is still to come if the order is on its normal way. */
-function Progress({ order }: { order: OrderDetail }) {
+export function Progress({ order }: { order: OrderDetail }) {
   const position = NORMAL_PATH.indexOf(order.status);
   const ahead = position === -1 ? [] : NORMAL_PATH.slice(position + 1);
   return (
@@ -142,12 +142,12 @@ function Progress({ order }: { order: OrderDetail }) {
   );
 }
 
-function Receipt({ order }: { order: OrderDetail }) {
+export function Receipt({ order, title }: { order: OrderDetail; title: string }) {
   const { name, line1, pincode, phone } = order.deliveryAddress;
   return (
     <section aria-labelledby="receipt" className="bg-panel p-5">
       <h2 id="receipt" className="text-xl font-bold">
-        What you ordered
+        {title}
       </h2>
       <ul className="my-3 divide-y divide-line border-y border-line">
         {order.items.map((item) => (

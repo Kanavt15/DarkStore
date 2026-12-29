@@ -1,13 +1,13 @@
 import type { Metadata } from 'next';
-import { ManagerOverview } from '@/features/manager/manager-overview';
+import { ManagerPage } from '@/features/manager/manager-page';
 import { AppShell } from '@/features/session/app-shell';
 
-export const metadata: Metadata = { title: 'Manage' };
+export const metadata: Metadata = { title: 'Store' };
 
-export default function ManagePage() {
+export default function Page() {
   return (
     <AppShell role="MANAGER">
-      <ManagerOverview />
+      <ManagerPage />
     </AppShell>
   );
 }

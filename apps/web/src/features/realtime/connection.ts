@@ -10,10 +10,12 @@ import { SESSION_KEY } from '@/lib/query-provider';
 
 /** Changes that come close together are fetched once. */
 const GATHER_MS = 200;
+/** During a rush changes never stop coming, so pages refresh at a steady pace instead. */
+const MIN_REFRESH_GAP_MS = 1_000;
 /** Shorter gaps, such as renewing a session, are not worth mentioning. */
 const LOST_AFTER_MS = 3_000;
 
-const LIVE_KEYS = ['orders', 'picker-work'];
+const LIVE_KEYS = ['orders', 'picker-work', 'manager'];
 
 /**
  * Keeps a socket open for the signed-in user. Its messages only say what changed;
@@ -34,13 +36,16 @@ export function openConnection(
 
   const stale = new Set<string>();
   let gathering: ReturnType<typeof setTimeout> | undefined;
+  let lastRefresh = 0;
   const refresh = (...keys: string[]) => {
     for (const key of keys) stale.add(key);
+    const wait = Math.max(GATHER_MS, lastRefresh + MIN_REFRESH_GAP_MS - Date.now());
     gathering ??= setTimeout(() => {
       gathering = undefined;
+      lastRefresh = Date.now();
       for (const key of stale) void client.invalidateQueries({ queryKey: [key] });
       stale.clear();
-    }, GATHER_MS);
+    }, wait);
   };
 
   let losing: ReturnType<typeof setTimeout> | undefined;
@@ -81,8 +86,9 @@ export function openConnection(
     refresh(...LIVE_KEYS);
   });
   socket.on('resync', () => refresh(...LIVE_KEYS));
-  socket.on('order.changed', () => refresh('orders'));
+  socket.on('order.changed', () => refresh('orders', 'manager'));
   socket.on('queue.changed', () => refresh('picker-work'));
+  socket.on('floor.changed', () => refresh('manager'));
   socket.on('disconnect', (reason) => {
     startLosing();
     if (reason === 'io server disconnect') renew();

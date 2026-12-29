@@ -34,7 +34,10 @@ export function useCancelOrder(id: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => apiJson(`/api/orders/${id}/cancel`, orderDetailSchema, { method: 'POST' }),
-    onSuccess: (order) => client.setQueryData(orderKey(id), order),
+    onSuccess: (order) => {
+      client.setQueryData(orderKey(id), order);
+      void client.invalidateQueries({ queryKey: ['manager'] });
+    },
     onError: () => client.invalidateQueries({ queryKey: orderKey(id) }),
   });
 }

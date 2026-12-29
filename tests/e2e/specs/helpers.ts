@@ -36,7 +36,12 @@ export async function startShopping(page: Page, info: TestInfo, journey: Journey
 /** Opens a search and adds one of the product. */
 export async function add(page: Page, name: string) {
   await page.goto(`/shop?q=${encodeURIComponent(name)}`);
+  // The page shows the new quantity at once, before the server has saved it.
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === 'PUT' && response.ok(),
+  );
   await page.getByRole('button', { name: `Add ${name}`, exact: true }).click();
+  await saved;
   await expect(page.getByRole('button', { name: `One less ${name}`, exact: true })).toBeVisible();
 }
 
