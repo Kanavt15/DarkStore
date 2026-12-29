@@ -5,15 +5,17 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
 import { Button } from '@/components/button';
+import { ShopNav } from '@/features/shop/shop-nav';
 import { LoadFailed, Loading, Notice } from '@/components/states';
 import { ROLE_HOME, ROLE_NAME } from './roles';
 import { useSession, useSignOut } from './use-session';
 
 /**
- * Page frame for one role. This only decides what to show; the API makes its own
- * check on every request, so nothing here is relied on for protection.
+ * Page frame, for one role or, without one, for everybody. This only decides what
+ * to show; the API makes its own check on every request, so nothing here is relied
+ * on for protection.
  */
-export function AppShell({ role, children }: { role: Role; children: ReactNode }) {
+export function AppShell({ role, children }: { role?: Role; children: ReactNode }) {
   const session = useSession();
   const signOut = useSignOut();
   const router = useRouter();
@@ -21,8 +23,8 @@ export function AppShell({ role, children }: { role: Role; children: ReactNode }
   const user = session.data;
 
   useEffect(() => {
-    if (user === null) router.replace(`/login?next=${encodeURIComponent(path)}`);
-  }, [user, router, path]);
+    if (role && user === null) router.replace(`/login?next=${encodeURIComponent(path)}`);
+  }, [role, user, router, path]);
 
   return (
     <>
@@ -35,11 +37,20 @@ export function AppShell({ role, children }: { role: Role; children: ReactNode }
       <header className="bg-petrol-deep text-panel">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
           <Link
-            href={user ? ROLE_HOME[user.role] : '/login'}
+            href={user ? ROLE_HOME[user.role] : '/shop'}
             className="pt-1 text-lg font-extrabold outline-panel"
           >
             DarkStore OS
           </Link>
+          {(!user || user.role === 'CUSTOMER') && <ShopNav />}
+          {user === null && (
+            <Link
+              href={`/login?next=${encodeURIComponent(path)}`}
+              className="flex min-h-11 items-center pt-1 text-sm font-semibold underline underline-offset-4 outline-panel"
+            >
+              Sign in
+            </Link>
+          )}
           {user && (
             <div className="flex items-center gap-4">
               <p className="pt-1 text-sm">
@@ -63,7 +74,9 @@ export function AppShell({ role, children }: { role: Role; children: ReactNode }
         )}
       </header>
       <main id="main" className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
-        {session.isError ? (
+        {!role ? (
+          children
+        ) : session.isError ? (
           <LoadFailed error={session.error} onRetry={() => void session.refetch()} />
         ) : !user ? (
           <Loading label="Checking your session" />

@@ -5,6 +5,8 @@ describe('landingPage', () => {
   it.each([
     ['PICKER', undefined, '/pick'],
     ['MANAGER', '/manage/stock', '/manage/stock'],
+    ['CUSTOMER', '/shop?category=frozen', '/shop?category=frozen'],
+    ['CUSTOMER', '//evil.example/shop?x=/shop/', '/shop'],
     ['PICKER', '/manage', '/pick'],
     ['CUSTOMER', 'https://evil.example', '/shop'],
     ['CUSTOMER', '//evil.example', '/shop'],

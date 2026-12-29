@@ -1,9 +1,9 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { signIn } from './helpers';
+import { expectNoSidewaysScroll, signIn } from './helpers';
 
 const homes = [
-  { role: 'Customer', path: '/shop', heading: 'The shop is not open yet' },
+  { role: 'Customer', path: '/shop', heading: 'Everything on the shelves' },
   { role: 'Picker', path: '/pick', heading: 'Indiranagar store' },
   { role: 'Manager', path: '/manage', heading: 'Indiranagar store' },
 ] as const;
@@ -18,8 +18,13 @@ for (const { role, path, heading } of homes) {
     await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
 
     await page.getByRole('button', { name: 'Sign out' }).click();
-    await expect(page).toHaveURL(/\/login/);
-    await page.goto(path);
+    // The shop stays open to visitors; everything personal asks for a sign-in again.
+    if (role === 'Customer') {
+      await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+    } else {
+      await expect(page).toHaveURL(/\/login/);
+    }
+    await page.goto(role === 'Customer' ? '/shop/orders' : path);
     await expect(page).toHaveURL(/\/login/);
   });
 
@@ -28,6 +33,7 @@ for (const { role, path, heading } of homes) {
     await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
     await expect(page.getByRole('status')).toHaveCount(0);
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await expectNoSidewaysScroll(page);
   });
 }
 

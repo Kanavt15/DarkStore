@@ -18,6 +18,7 @@ export const ROLE_NAME: Record<Role, string> = {
  */
 export function landingPage(role: Role, requested: string | undefined): string {
   const home = ROLE_HOME[role];
-  const isOwnPage = requested === home || requested?.startsWith(`${home}/`);
+  const path = requested?.split(/[?#]/)[0];
+  const isOwnPage = path === home || path?.startsWith(`${home}/`);
   return requested && isOwnPage ? requested : home;
 }

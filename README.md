@@ -11,8 +11,8 @@ The design is in [docs/architecture.md](docs/architecture.md).
 | Phase | Scope                                                   | State |
 | ----- | ------------------------------------------------------- | ----- |
 | 1     | Setup, database schema, demo data, sign-in, roles       | Built |
-| 2     | Catalogue, cart, stock reservation, checkout, payments  | Next  |
-| 3     | Order states, outbox, live updates, picker app          | —     |
+| 2     | Catalogue, cart, stock reservation, checkout, payments  | Built |
+| 3     | Order states, outbox, live updates, picker app          | Next  |
 | 4     | Route optimization, batching, manager dashboard, 3D map | —     |
 | 5     | Demand forecasts, observability, load tests, deployment | —     |
 
@@ -37,6 +37,24 @@ Sign in with the `DEMO_PASSWORD` from `.env` (`darkstore-demo` unless you change
 | `manager@darkstore.test`  | `/manage` |
 
 Product names are generic and prices are illustrative.
+
+`pnpm dev` runs three processes: the web app, the API, and a worker that expires unpaid
+orders and sends refunds.
+
+## Payments
+
+The default is a mock provider: paying opens a small window where you approve or decline.
+No account is needed and no money moves.
+
+To use Razorpay instead, set `PAYMENT_PROVIDER=razorpay` and the three `RAZORPAY_` values in
+`.env`, using keys from the dashboard's Test Mode. Live keys are refused at startup. For
+webhooks, point Razorpay at `/api/webhooks/razorpay` with the events `payment.captured`,
+`payment.failed`, `refund.processed` and `refund.failed`. Without a public address they
+cannot reach your machine; payments are then confirmed through the browser, and the worker
+asks Razorpay about refunds.
+
+The Razorpay client is tested against a local stand-in written from their documentation. It
+has not been run against the real service yet.
 
 ## Test it
 

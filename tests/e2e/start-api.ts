@@ -1,11 +1,13 @@
-/** Starts the real API on a freshly seeded database that only these tests use. */
+/** Starts the real API and worker on a freshly seeded database that only these tests use. */
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createDatabase } from '@darkstore/db';
+import { createDatabase, users } from '@darkstore/db';
 import { migrateDatabase } from '@darkstore/db/migrate';
 import { seedDatabase } from '@darkstore/db/seed';
+import { eq } from 'drizzle-orm';
 import pg from 'pg';
 import { API_PORT, WEB_PORT } from './ports.mjs';
+import { SHOPPERS, shopperEmail } from './shoppers';
 
 const DATABASE = 'darkstore_e2e';
 const envFile = fileURLToPath(new URL('../../.env', import.meta.url));
@@ -24,9 +26,20 @@ process.env.DATABASE_URL = url.toString();
 await migrateDatabase(url.toString());
 const { db, pool } = createDatabase(url.toString());
 await seedDatabase(db, { demoPassword: 'e2e-password' });
+// Tests run side by side, so each needs a customer of its own.
+const [demo] = await db.select().from(users).where(eq(users.email, 'customer@darkstore.test'));
+await db.insert(users).values(
+  SHOPPERS.map((name) => ({
+    name: 'Test Shopper',
+    email: shopperEmail(name),
+    role: 'CUSTOMER' as const,
+    passwordHash: demo!.passwordHash,
+  })),
+);
 await pool.end();
 
 process.env.API_PORT = String(API_PORT);
 process.env.WEB_ORIGINS = `http://localhost:${WEB_PORT}`;
 process.env.LOG_LEVEL = 'warn';
 await import('../../apps/api/src/server');
+await import('../../apps/api/src/worker');

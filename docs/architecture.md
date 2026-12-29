@@ -35,13 +35,18 @@ follows. [What exists today](../README.md#status) is listed in the README.
 
 ## Checkout
 
-1. One transaction inserts the idempotency key, order, items and payment row.
-2. It then locks the inventory rows in `product_id` order, checks them, reserves stock
-   and writes the outbox row. Stock is locked last to keep the lock short.
-3. The payment provider is called after commit. A short lease on the payment row stops
+1. One transaction locks the customer's row, so repeats of a request wait for the first
+   and two tabs cannot order the same cart twice. If the idempotency key is already known,
+   it returns the order made the first time.
+2. It prices the cart from the database, then inserts the order, items, payment row and
+   idempotency key.
+3. Last, it locks the inventory rows in `product_id` order, checks them and reserves the
+   stock. Popular products are where customers queue, so that lock is held briefly.
+4. The payment provider is called after commit. A short lease on the payment row stops
    parallel retries from creating two provider orders.
 
-Every flow takes locks in the same order: order, payment, then inventory by product.
+Every flow takes locks in the same order: customer, order, payment, then inventory by
+product. That is what rules out deadlocks.
 
 ## Payment webhooks
 
@@ -50,8 +55,17 @@ Every flow takes locks in the same order: order, payment, then inventory by prod
    hits the unique constraint and does nothing.
 3. Payment status only moves forward, so a late `failed` cannot undo `captured`.
 
+4. Applying an event is itself repeatable, because resending one by hand gives it a new ID.
+
 If money arrives after the reservation expired, the order takes the stock again if it
 can, and is refunded if it cannot.
+
+The browser also brings back signed proof of payment, which goes through the same code.
+Whichever arrives first wins and the other changes nothing.
+
+Refunds are rows that a worker sends. Taking one pushes its next attempt into the future,
+which keeps other workers off it and spaces out retries. The refund's own ID is the
+provider's idempotency key, so a retry after a lost reply cannot pay twice.
 
 ## Outbox
 

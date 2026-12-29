@@ -7,6 +7,7 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    readonly details?: unknown,
   ) {
     super(message);
   }
@@ -15,7 +16,8 @@ export class ApiError extends Error {
 async function toApiError(response: Response): Promise<ApiError> {
   const body = apiErrorSchema.safeParse(await response.json().catch(() => undefined));
   if (body.success) {
-    return new ApiError(response.status, body.data.error.code, body.data.error.message);
+    const { code, message, details } = body.data.error;
+    return new ApiError(response.status, code, message, details);
   }
   return new ApiError(response.status, 'UNEXPECTED_RESPONSE', 'The store server is not responding');
 }
@@ -41,16 +43,17 @@ function refreshSession(): Promise<boolean> {
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PUT';
   body?: unknown;
+  headers?: Record<string, string>;
   /** Turn off where a 401 is an answer, such as a wrong password. */
   refreshOn401?: boolean;
 }
 
 async function request(path: string, options: RequestOptions): Promise<Response> {
-  const init: RequestInit = { method: options.method ?? 'GET' };
+  const init: RequestInit = { method: options.method ?? 'GET', headers: options.headers };
   if (options.body !== undefined) {
-    init.headers = { 'Content-Type': 'application/json' };
+    init.headers = { 'Content-Type': 'application/json', ...options.headers };
     init.body = JSON.stringify(options.body);
   }
 
