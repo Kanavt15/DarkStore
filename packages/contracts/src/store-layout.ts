@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 /**
- * The store floor as rows of single-character cells. Row 0 is the back wall.
+ * The store floor as rows of single-character cells, each a square metre. Row 0 is the
+ * back wall.
  *   #  wall    S  shelf    .  floor    P  packing station
  * People can stand on floor and packing cells only.
  */
@@ -15,10 +16,8 @@ export const storeLayoutSchema = z
   });
 export type StoreLayout = z.infer<typeof storeLayoutSchema>;
 
-export interface Cell {
-  x: number;
-  y: number;
-}
+export const cellSchema = z.object({ x: z.int(), y: z.int() });
+export type Cell = z.infer<typeof cellSchema>;
 
 export function isWalkable(layout: StoreLayout, { x, y }: Cell): boolean {
   const cell = layout.rows[y]?.[x];

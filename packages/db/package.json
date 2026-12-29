@@ -8,6 +8,7 @@
     "./migrate": "./src/migrate.ts",
     "./passwords": "./src/passwords.ts",
     "./seed": "./src/seed/index.ts",
+    "./seed/layout": "./src/seed/layout.ts",
     "./testing": "./src/testing.ts"
   },
   "scripts": {
