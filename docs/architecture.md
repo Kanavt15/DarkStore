@@ -29,9 +29,9 @@ follows. [What exists today](../README.md#status) is listed in the README.
 - The API and worker are one codebase with two entry points. They share domain logic
   but run and crash separately.
 - Postgres holds all the truth. Expiry, delivery and refund retries are sweeps over
-  database rows. Losing Redis can lose live notifications, but never an order or refund.
-- Socket messages carry only an ID and a version. Clients refetch from the API, so a
-  missed or repeated message is harmless.
+  database rows. While Redis is away, events wait in Postgres and pages poll instead.
+- Socket messages say what changed: an order's ID, version and status. Clients refetch from
+  the API, so a missed or repeated message is harmless.
 
 ## Checkout
 
@@ -45,8 +45,8 @@ follows. [What exists today](../README.md#status) is listed in the README.
 4. The payment provider is called after commit. A short lease on the payment row stops
    parallel retries from creating two provider orders.
 
-Every flow takes locks in the same order: customer, order, payment, then inventory by
-product. That is what rules out deadlocks.
+Every flow takes locks in the same order: customer, order, pick batch, payment, then
+inventory by product. That is what rules out deadlocks.
 
 ## Payment webhooks
 
@@ -65,13 +65,37 @@ Whichever arrives first wins and the other changes nothing.
 
 Refunds are rows that a worker sends. Taking one pushes its next attempt into the future,
 which keeps other workers off it and spaces out retries. The refund's own ID is the
-provider's idempotency key, so a retry after a lost reply cannot pay twice.
+provider's idempotency key, so a retry after a lost reply cannot pay twice. A full refund
+covers only what no earlier refund already does, sent or not.
 
 ## Outbox
 
-The relay picks up unpublished rows with `FOR UPDATE SKIP LOCKED`, queues them, then
-marks them published. A crash in between causes a repeat, never a loss. Consumers record
-each event ID in the same transaction as their own changes, so a repeat does nothing.
+The relay picks up unpublished rows with `FOR UPDATE SKIP LOCKED`, adds them to a BullMQ
+queue, then marks them published, four times a second. A crash in between causes a repeat,
+never a loss. If a worker dies while handling an event, another takes it over after about
+five seconds.
+
+| Consumer   | What it does                                    | Why a repeat is harmless                                             |
+| ---------- | ----------------------------------------------- | -------------------------------------------------------------------- |
+| `demand`   | Adds paid units to `hourly_demand`              | The event ID is saved in the same transaction as the count           |
+| `realtime` | Tells open pages that an order or queue changed | It carries no data to apply; pages ask the API once more than needed |
+
+Redis writes each queued event to disk before confirming it (`appendfsync always`). With the
+default of once a second, a power cut could lose events already marked as published.
+
+## Live updates
+
+- The browser connects to `/api/socket` on the same origin as everything else, so it sends
+  the same cookie. Only the listed origins may connect.
+- **Clients cannot ask for a room.** The server puts each socket into rooms from the
+  signed-in user, and nothing listens for messages from clients. The rooms are defined next
+  to `canViewOrder`, and a test checks that both give the same answer for every kind of user.
+- Pickers only hear that the queue changed, because they may not see customers' orders.
+- A socket is closed when its session expires. The page then renews the session and
+  reconnects, so signing someone out reaches sockets as well as requests.
+- On every connect, pages refetch what they show. If an API server loses Redis for a while,
+  it tells its pages to do the same once it is back.
+- After three seconds without a connection, pages fall back to polling.
 
 ## Access control
 
@@ -81,14 +105,15 @@ each event ID in the same transaction as their own changes, so a repeat does not
   covers two tabs refreshing at once.
 - Every route declares who may call it, and a test fails if a non-public route answers an
   anonymous request.
-- One policy function per resource will guard both its HTTP route and its socket room.
+- One policy file decides who sees an order, both over HTTP and over a socket.
   People who may not see an order get a 404, so its existence is not revealed.
 
 ## Picking routes
 
 Breadth-first search on the store grid gives walking distances. Nearest-neighbour builds a
 first route and 2-opt improves it. This gives a good route, not a guaranteed shortest one.
-Every trip is a batch, even when it covers a single order.
+Every trip is a batch, even when it covers a single order. Until this is built (phase 4),
+items are listed by shelf code.
 
 ## Order state machine
 
@@ -101,24 +126,30 @@ PENDING_PAYMENT ─► PAID ─► PICKING ─► PACKED ─► OUT_FOR_DELIVERY
    └───────────────────────────────────────────┘
 ```
 
-| From → To                             | Trigger                                    | Stock effect                               |
-| ------------------------------------- | ------------------------------------------ | ------------------------------------------ |
-| new → PENDING_PAYMENT                 | Customer checks out                        | `reserved += q`                            |
-| PENDING_PAYMENT → PAID                | Payment captured                           | None; the hold no longer expires           |
-| PENDING_PAYMENT → EXPIRED             | 10-minute sweep                            | `reserved -= q`                            |
-| EXPIRED → PAID                        | Late payment, stock available              | `reserved += q`                            |
-| EXPIRED → REFUNDED                    | Late payment, stock gone, refund completed | None                                       |
-| PAID → PICKING                        | Picker accepts                             | None                                       |
-| _(item picked)_                       | Picker                                     | `on_hand -= q`, `reserved -= q`            |
-| _(item missing)_                      | Picker                                     | Same, logged as `PICK_MISSING`             |
-| PICKING → PACKED                      | Picker, once every item is resolved        | None                                       |
-| PACKED → OUT_FOR_DELIVERY → DELIVERED | Simulated                                  | None                                       |
-| PENDING_PAYMENT or PAID → CANCELLED   | Customer or manager                        | Release the hold                           |
-| PICKING or PACKED → CANCELLED         | Manager, or every item missing             | Release unpicked units, return picked ones |
-| CANCELLED → REFUNDED                  | Refund completed, if the order was paid    | None                                       |
+| From → To                             | Trigger                                    | Stock effect                     |
+| ------------------------------------- | ------------------------------------------ | -------------------------------- |
+| new → PENDING_PAYMENT                 | Customer checks out                        | `reserved += q`                  |
+| PENDING_PAYMENT → PAID                | Payment captured                           | None; the hold no longer expires |
+| PENDING_PAYMENT → EXPIRED             | 10-minute sweep                            | `reserved -= q`                  |
+| EXPIRED → PAID                        | Late payment, stock available              | `reserved += q`                  |
+| EXPIRED → REFUNDED                    | Late payment, stock gone, refund completed | None                             |
+| PAID → PICKING                        | Picker accepts                             | None                             |
+| _(item found or missing)_             | Picker; can be corrected until packed      | None                             |
+| PICKING → PACKED                      | Picker, once every item is resolved        | `on_hand -= q`, `reserved -= q`  |
+| PACKED → OUT_FOR_DELIVERY → DELIVERED | Simulated                                  | None                             |
+| PENDING_PAYMENT or PAID → CANCELLED   | Customer or manager                        | Release the hold                 |
+| PICKING → CANCELLED                   | Manager                                    | Release the hold                 |
+| PICKING → CANCELLED                   | Picker, when every item is missing         | `on_hand -= q`, `reserved -= q`  |
+| PACKED → CANCELLED                    | Manager                                    | `on_hand += picked`              |
+| CANCELLED → REFUNDED                  | Refund completed, if the order was paid    | None                             |
 
 One function makes every change. In a single transaction it locks the order, checks the
 transition, raises `version`, and writes the `order_events` and `outbox` rows.
+
+Stock leaves the books once, when the order is packed, and not item by item. What customers
+can buy is the same either way, because the units stay reserved, and it lets a picker correct
+a mistake without a trail of reversals. Missing units are taken off too, logged as
+`PICK_MISSING`, because the shelf turned out not to have them.
 
 ## Product rules
 

@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { PickerOverview } from '@/features/picker/picker-overview';
+import { PickerPage } from '@/features/picker/picker-page';
 import { AppShell } from '@/features/session/app-shell';
 
 export const metadata: Metadata = { title: 'Pick' };
@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: 'Pick' };
 export default function PickPage() {
   return (
     <AppShell role="PICKER">
-      <PickerOverview />
+      <PickerPage />
     </AppShell>
   );
 }

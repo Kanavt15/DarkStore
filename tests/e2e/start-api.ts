@@ -7,9 +7,12 @@ import { seedDatabase } from '@darkstore/db/seed';
 import { eq } from 'drizzle-orm';
 import pg from 'pg';
 import { API_PORT, WEB_PORT } from './ports.mjs';
-import { SHOPPERS, shopperEmail } from './shoppers';
+import { deleteKeys } from '../../apps/api/test/delete-keys';
+import { PICKERS, SHOPPERS, testEmail } from './people';
 
 const DATABASE = 'darkstore_e2e';
+// Redis is shared with development, so queues and messages need a space of their own.
+const REDIS_PREFIX = 'darkstore-e2e';
 const envFile = fileURLToPath(new URL('../../.env', import.meta.url));
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
@@ -26,20 +29,32 @@ process.env.DATABASE_URL = url.toString();
 await migrateDatabase(url.toString());
 const { db, pool } = createDatabase(url.toString());
 await seedDatabase(db, { demoPassword: 'e2e-password' });
-// Tests run side by side, so each needs a customer of its own.
-const [demo] = await db.select().from(users).where(eq(users.email, 'customer@darkstore.test'));
-await db.insert(users).values(
-  SHOPPERS.map((name) => ({
+// Tests run side by side, so each needs people of its own.
+const [demo] = await db.select().from(users).where(eq(users.email, 'picker@darkstore.test'));
+const { passwordHash, storeId } = demo!;
+await db.insert(users).values([
+  ...SHOPPERS.map((name) => ({
     name: 'Test Shopper',
-    email: shopperEmail(name),
+    email: testEmail(name),
     role: 'CUSTOMER' as const,
-    passwordHash: demo!.passwordHash,
+    passwordHash,
   })),
-);
+  ...PICKERS.map((name) => ({
+    name: 'Test Picker',
+    email: testEmail(name),
+    role: 'PICKER' as const,
+    storeId,
+    passwordHash,
+  })),
+]);
 await pool.end();
+await deleteKeys(process.env.REDIS_URL!, REDIS_PREFIX);
 
 process.env.API_PORT = String(API_PORT);
 process.env.WEB_ORIGINS = `http://localhost:${WEB_PORT}`;
 process.env.LOG_LEVEL = 'warn';
+process.env.REDIS_PREFIX = REDIS_PREFIX;
+process.env.DISPATCH_AFTER_SECONDS = '2';
+process.env.DELIVER_AFTER_SECONDS = '3';
 await import('../../apps/api/src/server');
 await import('../../apps/api/src/worker');

@@ -50,8 +50,9 @@ function guard(access: Access, tokens: AccessTokens): RequestHandler {
   return async (req, _res, next) => {
     if (access !== 'public') {
       const cookies = req.cookies as Record<string, string | undefined>;
-      const user = await tokens.verify(cookies[ACCESS_COOKIE]);
-      if (!user) throw unauthenticated();
+      const session = await tokens.verify(cookies[ACCESS_COOKIE]);
+      if (!session) throw unauthenticated();
+      const { user } = session;
       if (access !== 'signed-in' && !access.includes(user.role)) throw forbidden();
       req.user = user;
     }

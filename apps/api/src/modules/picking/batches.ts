@@ -1,0 +1,29 @@
+import { pickBatches, type Transaction } from '@darkstore/db';
+import { and, eq, sql } from 'drizzle-orm';
+
+/**
+ * Ends a picker's trip once none of its orders is still being picked. Call it
+ * after changing the order's status, and before locking its payment or stock.
+ */
+export async function closeBatchWhenDone(
+  tx: Transaction,
+  batchId: string,
+  status: 'COMPLETED' | 'CANCELLED',
+): Promise<void> {
+  // Locked by itself first, so that two orders finishing together see each other's change.
+  await tx
+    .select({ id: pickBatches.id })
+    .from(pickBatches)
+    .where(eq(pickBatches.id, batchId))
+    .for('update');
+  await tx
+    .update(pickBatches)
+    .set({ status, completedAt: sql`now()` })
+    .where(
+      and(
+        eq(pickBatches.id, batchId),
+        eq(pickBatches.status, 'ACTIVE'),
+        sql`NOT EXISTS (SELECT 1 FROM orders WHERE orders.batch_id = ${batchId} AND orders.status = 'PICKING')`,
+      ),
+    );
+}

@@ -5,10 +5,10 @@ import {
   stockMovements,
   type Transaction,
 } from '@darkstore/db';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
 
 /*
- * All changes to reserved stock go through here. Each function locks its
+ * All changes to stock made by orders go through here. Each function locks its
  * inventory rows in product order, so two orders can never hold rows the other
  * is waiting for. Callers must already hold the order's row lock.
  */
@@ -128,6 +128,99 @@ export async function releaseStock(tx: Transaction, order: OrderRef): Promise<vo
       deltaOnHand: 0,
       deltaReserved: -qty,
       reason: 'RELEASE' as const,
+      orderId: order.id,
+    })),
+  );
+}
+
+interface PackedLine {
+  productId: string;
+  pickedQty: number;
+  missingQty: number;
+}
+
+/**
+ * Takes a packed order's units off the books. Missing units go too, because the
+ * shelf turned out not to have them. Units on hand and units reserved fall
+ * together, so what other customers can buy does not change.
+ */
+export async function consumeStock(
+  tx: Transaction,
+  order: OrderRef,
+  lines: PackedLine[],
+  actorId: string,
+): Promise<void> {
+  const committed = and(eq(reservations.orderId, order.id), eq(reservations.status, 'COMMITTED'));
+  const held = await tx
+    .select({ productId: reservations.productId, qty: reservations.qty })
+    .from(reservations)
+    .innerJoin(inventory, sameProduct)
+    .where(committed)
+    .orderBy(asc(inventory.productId))
+    .for('update', { of: inventory });
+
+  const heldQty = new Map(held.map(({ productId, qty }) => [productId, qty]));
+  const isComplete =
+    held.length === lines.length &&
+    lines.every((line) => heldQty.get(line.productId) === line.pickedQty + line.missingQty);
+  if (!isComplete) throw new Error(`Order ${order.id} was packed with the wrong stock reserved`);
+
+  await tx
+    .update(inventory)
+    .set({
+      onHand: sql`${inventory.onHand} - ${reservations.qty}`,
+      reserved: sql`${inventory.reserved} - ${reservations.qty}`,
+    })
+    .from(reservations)
+    .where(and(committed, sameProduct));
+  await tx.update(reservations).set({ status: 'CONSUMED' }).where(committed);
+
+  const movement = (productId: string, qty: number, reason: 'PICK' | 'PICK_MISSING') => ({
+    storeId: order.storeId,
+    productId,
+    deltaOnHand: -qty,
+    deltaReserved: -qty,
+    reason,
+    orderId: order.id,
+    actorId,
+  });
+  await tx
+    .insert(stockMovements)
+    .values(
+      lines.flatMap(({ productId, pickedQty, missingQty }) => [
+        ...(pickedQty > 0 ? [movement(productId, pickedQty, 'PICK')] : []),
+        ...(missingQty > 0 ? [movement(productId, missingQty, 'PICK_MISSING')] : []),
+      ]),
+    );
+}
+
+/** Puts what was packed back on sale, for an order cancelled before it left. */
+export async function returnToShelf(tx: Transaction, order: OrderRef): Promise<void> {
+  const packed = and(eq(orderItems.orderId, order.id), gt(orderItems.pickedQty, 0));
+  const stored = and(
+    eq(inventory.storeId, order.storeId),
+    eq(inventory.productId, orderItems.productId),
+  );
+  const lines = await tx
+    .select({ productId: orderItems.productId, qty: orderItems.pickedQty })
+    .from(orderItems)
+    .innerJoin(inventory, stored)
+    .where(packed)
+    .orderBy(asc(inventory.productId))
+    .for('update', { of: inventory });
+
+  await tx
+    .update(inventory)
+    .set({ onHand: sql`${inventory.onHand} + ${orderItems.pickedQty}` })
+    .from(orderItems)
+    .where(and(packed, stored));
+  await tx.insert(stockMovements).values(
+    lines.map(({ productId, qty }) => ({
+      storeId: order.storeId,
+      productId,
+      deltaOnHand: qty,
+      deltaReserved: 0,
+      reason: 'RETURN_TO_SHELF' as const,
       orderId: order.id,
     })),
   );

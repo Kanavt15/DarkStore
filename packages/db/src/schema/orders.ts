@@ -78,6 +78,9 @@ export const orders = pgTable(
     index('orders_expiry_idx')
       .on(t.reservationExpiresAt)
       .where(sql`${t.status} = 'PENDING_PAYMENT'`),
+    index('orders_delivery_idx')
+      .on(t.status)
+      .where(sql`${t.status} IN ('PACKED', 'OUT_FOR_DELIVERY')`),
   ],
 );
 

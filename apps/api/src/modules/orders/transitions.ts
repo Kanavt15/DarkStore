@@ -1,7 +1,8 @@
 import { canTransition, type OrderStatus } from '@darkstore/contracts';
-import { orderEvents, orders, outbox, type Transaction } from '@darkstore/db';
+import { orderEvents, orders, type Transaction } from '@darkstore/db';
 import { and, eq } from 'drizzle-orm';
 import { HttpError } from '../../platform/errors';
+import { recordEvent } from '../events/outbox';
 
 export type Order = typeof orders.$inferSelect;
 
@@ -29,7 +30,7 @@ export async function lockOrder(
   return order as LockedOrder | undefined;
 }
 
-/** History and outbox rows are written with the change itself, so neither can be lost. */
+/** The history row and the event are written with the change itself, so neither can be lost. */
 async function recordStatus(
   tx: Transaction,
   order: Order,
@@ -44,17 +45,7 @@ async function recordStatus(
     actorId: change.actor.id,
     reason: change.reason,
   });
-  await tx.insert(outbox).values({
-    type: 'order.status_changed',
-    aggregateId: order.id,
-    payload: {
-      orderId: order.id,
-      storeId: order.storeId,
-      customerId: order.customerId,
-      version: order.version,
-      status: order.status,
-    },
-  });
+  await recordEvent(tx, 'order.status_changed', order);
 }
 
 export async function createOrder(
@@ -72,7 +63,11 @@ export async function transitionOrder(
   tx: Transaction,
   order: LockedOrder,
   to: OrderStatus,
-  change: { actor: Actor; reason?: string; set?: Partial<Pick<Order, 'paidAt' | 'promisedAt'>> },
+  change: {
+    actor: Actor;
+    reason?: string;
+    set?: Partial<Pick<Order, 'paidAt' | 'promisedAt' | 'batchId'>>;
+  },
 ): Promise<LockedOrder> {
   if (!canTransition(order.status, to)) {
     throw new HttpError(

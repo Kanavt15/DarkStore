@@ -40,5 +40,6 @@ export const pickBatches = pgTable(
       .on(t.pickerId)
       .where(sql`${t.status} = 'ACTIVE'`),
     index('pick_batches_store_idx').on(t.storeId, t.status),
+    index('pick_batches_picker_idx').on(t.pickerId, t.createdAt.desc()),
   ],
 );

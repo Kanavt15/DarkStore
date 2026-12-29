@@ -81,6 +81,22 @@ export async function openShop(api: TestApp) {
   }
   type Customer = Awaited<ReturnType<typeof customers>>[number];
 
+  /** New staff of a store, by default the seeded one. */
+  async function staff(role: 'PICKER' | 'MANAGER', storeId = api.storeId) {
+    const [user] = await api.db
+      .insert(users)
+      .values({
+        email: `${randomUUID()}@staff.test`,
+        passwordHash: 'unused',
+        name: 'Staff',
+        role,
+        storeId,
+      })
+      .returning({ id: users.id });
+    const token = await api.accessTokens.issue({ id: user!.id, role, storeId });
+    return { id: user!.id, cookie: `${ACCESS_COOKIE}=${token}` };
+  }
+
   const unused = await api.db
     .select({ id: inventory.productId, onHand: inventory.onHand })
     .from(inventory);
@@ -133,9 +149,14 @@ export async function openShop(api: TestApp) {
     return response.body as OrderDetail;
   };
 
+  /** Delivers a webhook the way the gateway would, over HTTP. */
+  const deliver = (webhook: { body: Buffer; headers: Record<string, string> }) =>
+    call('POST', '/api/webhooks/mock', { body: webhook.body, headers: webhook.headers });
+
   return {
     call,
     customers,
+    staff,
     productsWithStock,
     fillCarts,
     checkout,
@@ -157,9 +178,21 @@ export async function openShop(api: TestApp) {
       };
     },
 
-    /** Delivers a webhook the way the gateway would, over HTTP. */
-    deliver: (webhook: { body: Buffer; headers: Record<string, string> }) =>
-      call('POST', '/api/webhooks/mock', { body: webhook.body, headers: webhook.headers }),
+    /** A customer with a paid order for one product per given quantity, at 200 rupees a unit. */
+    async paidOrder(quantities: number[], stock = 10) {
+      const products = await productsWithStock(quantities.map(() => stock));
+      const [buyer] = await customers(1);
+      const lines = products.map(({ id }, index) => ({ id, qty: quantities[index]! }));
+      await fillCarts([buyer!], lines);
+      const units = quantities.reduce((total, qty) => total + qty, 0);
+      const response = await checkout(buyer!, 20_000 * units);
+      expect(response.status).toBe(201);
+      const { orderId, payment } = response.body as CheckoutResponse;
+      await deliver(api.payments.mock.pay(payment.providerOrderId, 'success').webhook);
+      return { buyer: buyer!, orderId, productIds: products.map(({ id }) => id) };
+    },
+
+    deliver,
 
     /** Makes the hold on an order run out. */
     lapse: (...orderIds: string[]) =>

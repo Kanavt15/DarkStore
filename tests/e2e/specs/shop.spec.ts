@@ -1,46 +1,13 @@
-import { AxeBuilder } from '@axe-core/playwright';
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
-import { shopperEmail, type Journey } from '../shoppers';
-import { expectNoSidewaysScroll, PASSWORD } from './helpers';
-
-async function fillLogin(page: Page, info: TestInfo, journey: Journey) {
-  await page.getByLabel('Email').fill(shopperEmail(`${journey}-${info.project.name}`));
-  await page.getByLabel('Password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-}
-
-async function startShopping(page: Page, info: TestInfo, journey: Journey) {
-  await page.goto('/login');
-  await fillLogin(page, info, journey);
-  await expect(page).toHaveURL('/shop');
-}
-
-/** Opens a search and adds one of the product. */
-async function add(page: Page, name: string) {
-  await page.goto(`/shop?q=${encodeURIComponent(name)}`);
-  await page.getByRole('button', { name: `Add ${name}`, exact: true }).click();
-  await expect(page.getByRole('button', { name: `One less ${name}`, exact: true })).toBeVisible();
-}
-
-async function fillAddress(page: Page) {
-  await page.getByLabel('Name', { exact: true }).fill('Test Shopper');
-  await page.getByLabel('Mobile number').fill('9876543210');
-  await page.getByLabel('Flat, building and street').fill('12, 100 Feet Road');
-  await page.getByLabel('PIN code').fill('560038');
-}
-
-async function placeOrder(page: Page) {
-  await page.goto('/shop/cart');
-  await fillAddress(page);
-  await page.getByRole('button', { name: /^Place order/ }).click();
-  await expect(page).toHaveURL(/\/shop\/orders\/[0-9a-f-]{36}$/);
-  await expect(page.getByRole('heading', { name: 'Waiting for payment' })).toBeVisible();
-}
-
-async function expectSoundPage(page: Page) {
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  await expectNoSidewaysScroll(page);
-}
+import { expect, test } from '@playwright/test';
+import {
+  add,
+  expectSoundPage,
+  fillAddress,
+  fillLogin,
+  pay,
+  placeOrder,
+  startShopping,
+} from './helpers';
 
 test('a customer searches, fills a cart, orders and pays', async ({ page }, info) => {
   await startShopping(page, info, 'buys');
@@ -80,18 +47,14 @@ test('a declined payment can be tried again', async ({ page }, info) => {
   await page.getByRole('button', { name: /^Pay/ }).click();
   await page.getByRole('button', { name: 'Decline' }).click();
   await expect(page.getByText('The payment was declined. You can try again.')).toBeVisible();
-  await page.getByRole('button', { name: /^Pay/ }).click();
-  await page.getByRole('button', { name: /^Approve/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Paid' })).toBeVisible();
+  await pay(page);
 });
 
 test('cancelling a paid order sends the money back', async ({ page }, info) => {
   await startShopping(page, info, 'cancels');
   await add(page, 'Rolled oats');
   await placeOrder(page);
-  await page.getByRole('button', { name: /^Pay/ }).click();
-  await page.getByRole('button', { name: /^Approve/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Paid' })).toBeVisible();
+  await pay(page);
 
   await page.getByRole('button', { name: 'Cancel order' }).click();
   // The refund is sent by the worker, and the page notices without a reload.
@@ -122,7 +85,7 @@ test('a visitor can browse, and signs in to add', async ({ page }, info) => {
   await expect(page.getByRole('heading', { level: 2 })).toHaveCount(20);
 
   await page.getByRole('link', { name: 'Sign in to add Green peas' }).click();
-  await fillLogin(page, info, 'visitor');
+  await fillLogin(page, `visitor-${info.project.name}`);
   await expect(page).toHaveURL('/shop?category=frozen');
   await expect(page.getByRole('button', { name: 'Add Green peas' })).toBeVisible();
 });

@@ -21,12 +21,6 @@ export const managerOverviewSchema = z.object({
 });
 export type ManagerOverview = z.infer<typeof managerOverviewSchema>;
 
-export const pickerOverviewSchema = z.object({
-  store: storeRef,
-  aisles: z.array(z.object({ aisle: z.string(), shelves: z.int(), products: z.int() })),
-});
-export type PickerOverview = z.infer<typeof pickerOverviewSchema>;
-
 export const storePlanSchema = z.object({
   store: storeRef,
   layout: storeLayoutSchema,

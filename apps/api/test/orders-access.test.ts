@@ -36,9 +36,9 @@ describe("another customer's order", () => {
     const before = await orderRow();
     // Taken from the app itself, so a new order endpoint is covered as soon as it exists.
     const routes = api.routes.filter((route) => route.path.includes(':orderId'));
-    expect(routes.length).toBeGreaterThanOrEqual(5);
+    expect(routes.length).toBeGreaterThanOrEqual(7);
 
-    for (const { method, path } of routes) {
+    for (const { method, path, access } of routes) {
       const url = path.replace(':orderId', mine.orderId);
       const response = await shop.call(method.toUpperCase(), url, {
         cookie: stranger.cookie,
@@ -47,8 +47,11 @@ describe("another customer's order", () => {
             ? undefined
             : { outcome: 'success', providerPaymentId: 'x', signature: 'x' },
       });
-      expect(response.status, `${method} ${path}`).toBe(404);
-      expect((response.body as ErrorBody).error.code).toBe('ORDER_NOT_FOUND');
+      const isForCustomers = access.includes('CUSTOMER');
+      expect(response.status, `${method} ${path}`).toBe(isForCustomers ? 404 : 403);
+      expect((response.body as ErrorBody).error.code).toBe(
+        isForCustomers ? 'ORDER_NOT_FOUND' : 'FORBIDDEN',
+      );
     }
     expect(await orderRow()).toEqual(before);
   });
@@ -83,9 +86,9 @@ describe('staff', () => {
     expect((await view(await staffCookie('MANAGER', other!.id))).status).toBe(404);
   });
 
-  it('cannot act as the customer', async () => {
+  it('cannot pay for the customer', async () => {
     const cookie = await staffCookie('MANAGER', api.storeId);
-    const response = await shop.call('POST', `/api/orders/${mine.orderId}/cancel`, { cookie });
-    expect(response.status).toBe(403);
+    const url = `/api/orders/${mine.orderId}/payment-session`;
+    expect((await shop.call('POST', url, { cookie })).status).toBe(403);
   });
 });

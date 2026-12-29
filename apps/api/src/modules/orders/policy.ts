@@ -6,14 +6,13 @@ import { currentUser } from '../../platform/routes';
 import type { AuthUser } from '../auth/access-tokens';
 import type { Order } from './transitions';
 
+type OrderOwners = Pick<Order, 'customerId' | 'storeId'>;
+
 /**
- * Who may see an order. HTTP routes and socket rooms must both ask this.
- * Pickers are added when orders can be assigned to them.
+ * Who may see an order. The socket rooms below must give the same answer.
+ * Pickers get what they need from the picker routes, without addresses or payments.
  */
-export function canViewOrder(
-  user: AuthUser,
-  order: Pick<Order, 'customerId' | 'storeId'>,
-): boolean {
+export function canViewOrder(user: AuthUser, order: OrderOwners): boolean {
   switch (user.role) {
     case 'CUSTOMER':
       return order.customerId === user.id;
@@ -23,6 +22,23 @@ export function canViewOrder(
       return false;
   }
 }
+
+const customerRoom = (customerId: string) => `customer:${customerId}`;
+const managerRoom = (storeId: string) => `managers:${storeId}`;
+export const pickerRoom = (storeId: string) => `pickers:${storeId}`;
+
+/** The rooms a user's sockets are put in. */
+export function userRooms({ id, role, storeId }: AuthUser): string[] {
+  if (role === 'CUSTOMER') return [customerRoom(id)];
+  if (!storeId) return [];
+  return [role === 'MANAGER' ? managerRoom(storeId) : pickerRoom(storeId)];
+}
+
+/** The rooms that hear about changes to an order. */
+export const orderRooms = ({ customerId, storeId }: OrderOwners): string[] => [
+  customerRoom(customerId),
+  managerRoom(storeId),
+];
 
 /** The same answer whether the order is missing or someone else's, so neither is revealed. */
 export const orderNotFound = () =>

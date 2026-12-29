@@ -6,9 +6,16 @@ import type { Logger } from 'pino';
  */
 export function startSweep(
   logger: Logger,
-  options: { name: string; everyMs: number; run: () => Promise<number> },
+  options: {
+    name: string;
+    everyMs: number;
+    /** Returns how many things it handled. */
+    run: () => Promise<number>;
+    /** Lower this for sweeps that do something on almost every run. */
+    logLevel?: 'info' | 'debug';
+  },
 ): { stop: () => Promise<void> } {
-  const { name, everyMs, run } = options;
+  const { name, everyMs, run, logLevel = 'info' } = options;
   let isStopping = false;
   let wake: () => void = () => {};
 
@@ -16,7 +23,7 @@ export function startSweep(
     while (!isStopping) {
       try {
         const handled = await run();
-        if (handled > 0) logger.info({ sweep: name, handled }, 'Sweep finished');
+        if (handled > 0) logger[logLevel]({ sweep: name, handled }, 'Sweep finished');
       } catch (error) {
         logger.error({ err: error, sweep: name }, 'Sweep failed');
       }

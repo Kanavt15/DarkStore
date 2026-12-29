@@ -2,11 +2,11 @@
 
 import { orderDetailSchema, orderListSchema } from '@darkstore/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useFallbackPolling } from '@/features/realtime/realtime-provider';
 import { apiJson } from '@/lib/api';
 import { isFinal } from './status';
 
 const orderKey = (id: string) => ['orders', id] as const;
-const REFRESH_MS = 3_000;
 
 export function useOrders() {
   return useQuery({
@@ -17,14 +17,15 @@ export function useOrders() {
 }
 
 export function useOrder(id: string) {
+  const pollMs = useFallbackPolling();
   return useQuery({
     queryKey: orderKey(id),
     queryFn: () => apiJson(`/api/orders/${id}`, orderDetailSchema),
-    // Asks again while something can still change: the status, or a refund on its way.
+    // Without live updates, asks again while something can still change.
     refetchInterval: ({ state: { data } }) => {
       if (!data) return false;
       const isSettled = isFinal(data.status) && data.payment.refundPendingPaise === 0;
-      return isSettled ? false : REFRESH_MS;
+      return isSettled ? false : pollMs;
     },
   });
 }

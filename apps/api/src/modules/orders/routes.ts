@@ -2,6 +2,7 @@ import {
   checkoutRequestSchema,
   customerCanCancel,
   idempotencyKeySchema,
+  managerCanCancel,
   type CheckoutResponse,
   type OrderDetail,
   type OrderList,
@@ -15,12 +16,11 @@ import { HttpError } from '../../platform/errors';
 import { createLimiter } from '../../platform/rate-limit';
 import { currentUser, uuidParam, type Route } from '../../platform/routes';
 import { placeOrder } from '../checkout/place-order';
-import { releaseStock } from '../inventory/stock';
-import { requestFullRefund } from '../payments/apply-event';
 import { openPaymentSession } from '../payments/session';
 import type { PaymentSetup } from '../payments/setup';
-import { orderNotFound, requireOwnOrder, requireVisibleOrder } from './policy';
-import { lockOrder, transitionOrder, type Order } from './transitions';
+import { cancelOrder } from './cancel';
+import { orderNotFound, requireVisibleOrder } from './policy';
+import { lockOrder, type Order } from './transitions';
 
 export const CHECKOUTS_PER_MINUTE = 30;
 
@@ -33,6 +33,9 @@ async function describeOrder(db: Database, order: Order): Promise<OrderDetail> {
         unit: orderItems.unit,
         unitPricePaise: orderItems.unitPricePaise,
         qty: orderItems.qty,
+        // Until the order is packed the picker can still change this.
+        missingQty:
+          order.status === 'PICKING' ? sql<number>`0`.mapWith(Number) : orderItems.missingQty,
       })
       .from(orderItems)
       .where(eq(orderItems.orderId, order.id))
@@ -70,6 +73,7 @@ async function describeOrder(db: Database, order: Order): Promise<OrderDetail> {
     deliveryAddress: order.deliveryAddress,
     createdAt: order.createdAt.toISOString(),
     reservationExpiresAt: order.reservationExpiresAt.toISOString(),
+    promisedAt: order.promisedAt?.toISOString() ?? null,
     items,
     events: events.map((event) => ({ ...event, at: event.at.toISOString() })),
     payment,
@@ -149,28 +153,23 @@ export function orderRoutes(deps: {
     {
       method: 'post',
       path: '/api/orders/:orderId/cancel',
-      access: ['CUSTOMER'],
+      access: ['CUSTOMER', 'MANAGER'],
       handler: async (req, res) => {
-        const { id } = await requireOwnOrder(db, req, uuidParam(req, 'orderId'));
+        const { id } = await requireVisibleOrder(db, req, uuidParam(req, 'orderId'));
+        const user = currentUser(req);
+        const isManager = user.role === 'MANAGER';
+        const canCancel = isManager ? managerCanCancel : customerCanCancel;
         const cancelled = await db.transaction(async (tx) => {
           const order = await lockOrder(tx, id);
           if (!order) throw orderNotFound();
           if (order.status === 'CANCELLED' || order.status === 'REFUNDED') return order;
-          if (!customerCanCancel(order.status)) {
+          if (!canCancel(order.status)) {
             throw new HttpError(409, 'CANNOT_CANCEL', 'This order can no longer be cancelled');
           }
-          const [payment] = await tx
-            .select()
-            .from(payments)
-            .where(and(eq(payments.orderId, id), eq(payments.status, 'CAPTURED')))
-            .for('update');
-          const updated = await transitionOrder(tx, order, 'CANCELLED', {
-            actor: { type: 'CUSTOMER', id: order.customerId },
-            reason: 'Cancelled by the customer',
+          return cancelOrder(tx, order, {
+            actor: { type: isManager ? 'MANAGER' : 'CUSTOMER', id: user.id },
+            reason: isManager ? 'Cancelled by the store' : 'Cancelled by the customer',
           });
-          if (payment) await requestFullRefund(tx, payment, 'Cancelled by the customer');
-          await releaseStock(tx, order);
-          return updated;
         });
         res.json(await describeOrder(db, cancelled));
       },

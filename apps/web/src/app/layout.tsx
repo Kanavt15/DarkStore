@@ -1,6 +1,7 @@
 import '@fontsource-variable/overpass';
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
+import { RealtimeProvider } from '@/features/realtime/realtime-provider';
 import { QueryProvider } from '@/lib/query-provider';
 import './globals.css';
 
@@ -14,7 +15,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body className="min-h-dvh">
-        <QueryProvider>{children}</QueryProvider>
+        <QueryProvider>
+          <RealtimeProvider>{children}</RealtimeProvider>
+        </QueryProvider>
       </body>
     </html>
   );

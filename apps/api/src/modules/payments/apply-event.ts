@@ -1,6 +1,7 @@
 import { payments, refunds, webhookEvents, type Database, type Transaction } from '@darkstore/db';
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, eq, ne, or, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
+import { recordEvent } from '../events/outbox';
 import { commitReservations, reserveStock } from '../inventory/stock';
 import { lockOrder, SYSTEM, transitionOrder, type LockedOrder } from '../orders/transitions';
 import { CURRENCY, type PaymentEvent, type PaymentProvider, type WebhookMessage } from './provider';
@@ -24,7 +25,8 @@ type Payment = typeof payments.$inferSelect;
 type PaymentUpdate = Extract<PaymentEvent, { type: 'captured' | 'failed' }>;
 type RefundUpdate = Extract<PaymentEvent, { type: 'refund' }>;
 
-async function lockPayment(tx: Transaction, orderId: string): Promise<Payment> {
+/** Lock the order first. */
+export async function lockPayment(tx: Transaction, orderId: string): Promise<Payment> {
   const [payment] = await tx
     .select()
     .from(payments)
@@ -34,19 +36,47 @@ async function lockPayment(tx: Transaction, orderId: string): Promise<Payment> {
   return payment;
 }
 
-/** Records that money is owed back. A worker sends it; asking twice records it once. */
+/*
+ * Refunds are recorded here and sent by a worker. Each has a key saying what it is
+ * for, so asking twice records it once. Callers must hold the payment's row lock.
+ */
+
+/** Everything not already refunded or on its way back. */
 export async function requestFullRefund(
   tx: Transaction,
   payment: Payment,
   reason: string,
 ): Promise<void> {
+  const [earlier] = await tx
+    .select({ paise: sql<number>`coalesce(sum(${refunds.amountPaise}), 0)`.mapWith(Number) })
+    .from(refunds)
+    .where(and(eq(refunds.paymentId, payment.id), ne(refunds.status, 'FAILED')));
+  const amountPaise = payment.amountPaise - earlier!.paise;
+  if (amountPaise === 0) return;
   await tx
     .insert(refunds)
     .values({
       paymentId: payment.id,
-      amountPaise: payment.amountPaise - payment.refundedPaise,
+      amountPaise,
       reason,
       dedupeKey: `order:${payment.orderId}:full`,
+    })
+    .onConflictDoNothing({ target: refunds.dedupeKey });
+}
+
+/** The price of what the picker could not find. */
+export async function requestMissingItemsRefund(
+  tx: Transaction,
+  payment: Payment,
+  amountPaise: number,
+): Promise<void> {
+  await tx
+    .insert(refunds)
+    .values({
+      paymentId: payment.id,
+      amountPaise,
+      reason: 'Items were missing from the shelf',
+      dedupeKey: `order:${payment.orderId}:missing`,
     })
     .onConflictDoNothing({ target: refunds.dedupeKey });
 }
@@ -156,6 +186,8 @@ async function applyRefund(
   const isFullyRefunded = payment.refundedPaise + refund.amountPaise === payment.amountPaise;
   if (isFullyRefunded && (order.status === 'CANCELLED' || order.status === 'EXPIRED')) {
     await transitionOrder(tx, order, 'REFUNDED', { actor: SYSTEM, reason: refund.reason });
+  } else {
+    await recordEvent(tx, 'order.refund_changed', order);
   }
   return 'APPLIED';
 }

@@ -1,0 +1,2 @@
+CREATE INDEX "pick_batches_picker_idx" ON "pick_batches" USING btree ("picker_id","created_at" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "orders_delivery_idx" ON "orders" USING btree ("status") WHERE "orders"."status" IN ('PACKED', 'OUT_FOR_DELIVERY');

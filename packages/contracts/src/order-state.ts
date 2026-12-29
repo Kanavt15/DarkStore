@@ -20,3 +20,7 @@ export const canTransition = (from: OrderStatus, to: OrderStatus): boolean =>
 /** Customers can cancel until a picker starts. */
 export const customerCanCancel = (status: OrderStatus): boolean =>
   status === 'PENDING_PAYMENT' || status === 'PAID';
+
+/** Managers can cancel until the order leaves the store. */
+export const managerCanCancel = (status: OrderStatus): boolean =>
+  canTransition(status, 'CANCELLED');

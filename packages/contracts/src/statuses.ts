@@ -19,7 +19,7 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 /**
  * HELD: stock set aside while the customer pays; can expire.
  * COMMITTED: paid for, waiting to be picked.
- * CONSUMED: the picker has resolved the item, so it has left the shelf.
+ * CONSUMED: the order was packed, so the units have left the shelf.
  * RELEASED: given back after an expiry or cancellation.
  */
 export const RESERVATION_STATUSES = ['HELD', 'COMMITTED', 'CONSUMED', 'RELEASED'] as const;

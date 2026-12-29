@@ -14,4 +14,5 @@ catalog:
 # Install scripts are blocked unless listed here.
 allowBuilds:
   esbuild: true
+  msgpackr-extract: false
   sharp: true

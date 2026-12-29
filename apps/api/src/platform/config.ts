@@ -17,6 +17,11 @@ const configSchema = z
       .default('info'),
     DATABASE_URL: z.url(),
     REDIS_URL: z.url(),
+    /** Keeps this deployment's keys and messages apart from others on the same Redis. */
+    REDIS_PREFIX: z
+      .string()
+      .regex(/^[\w-]+$/, 'may only use letters, digits, - and _')
+      .default('darkstore'),
     WEB_ORIGINS: z
       .string()
       .transform((value) => value.split(',').map((origin) => origin.trim()))
@@ -27,6 +32,9 @@ const configSchema = z
     TRUST_PROXY: z.string().default('loopback'),
     /** How long stock is held while a customer pays. */
     RESERVATION_TTL_SECONDS: seconds(10 * 60),
+    /** Delivery is simulated: how long a packed order waits, and how long the ride takes. */
+    DISPATCH_AFTER_SECONDS: seconds(15),
+    DELIVER_AFTER_SECONDS: seconds(45),
     PAYMENT_PROVIDER: z.enum(['mock', 'razorpay']).default('mock'),
     RAZORPAY_KEY_ID: optionalText,
     RAZORPAY_KEY_SECRET: optionalText,

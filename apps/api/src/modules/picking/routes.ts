@@ -1,41 +1,41 @@
-import type { PickerOverview } from '@darkstore/contracts';
-import { inventory, shelves, stores, type Database } from '@darkstore/db';
-import { count, countDistinct, eq, sql } from 'drizzle-orm';
-import { HttpError } from '../../platform/errors';
-import { currentStoreId, type Route } from '../../platform/routes';
+import { resolveItemSchema } from '@darkstore/contracts';
+import type { Database } from '@darkstore/db';
+import type { Request, Response } from 'express';
+import { currentStoreId, currentUser, uuidParam, type Route } from '../../platform/routes';
+import { acceptOrder, packOrder, resolveItem } from './pick-order';
+import { describeWork, type Picker } from './work';
 
+/** Every action answers with the picker's new situation, so the screen needs no second request. */
 export function pickingRoutes({ db }: { db: Database }): Route[] {
+  const withWork =
+    (act?: (picker: Picker, req: Request) => Promise<void>) =>
+    async (req: Request, res: Response) => {
+      const picker = { id: currentUser(req).id, storeId: currentStoreId(req) };
+      await act?.(picker, req);
+      res.json(await describeWork(db, picker));
+    };
+
   return [
+    { method: 'get', path: '/api/picker/work', access: ['PICKER'], handler: withWork() },
     {
-      method: 'get',
-      path: '/api/picker/overview',
+      method: 'post',
+      path: '/api/picker/orders/:orderId/accept',
       access: ['PICKER'],
-      handler: async (req, res) => {
-        const storeId = currentStoreId(req);
-        const aisle = sql<string>`split_part(${shelves.code}, '-', 1)`;
-
-        const [[store], aisles] = await Promise.all([
-          db
-            .select({ id: stores.id, name: stores.name })
-            .from(stores)
-            .where(eq(stores.id, storeId)),
-          db
-            .select({
-              aisle,
-              shelves: countDistinct(shelves.id),
-              products: count(inventory.productId),
-            })
-            .from(shelves)
-            .leftJoin(inventory, eq(inventory.shelfId, shelves.id))
-            .where(eq(shelves.storeId, storeId))
-            .groupBy(aisle)
-            .orderBy(aisle),
-        ]);
-        if (!store) throw new HttpError(404, 'STORE_NOT_FOUND', 'Your store no longer exists');
-
-        const body: PickerOverview = { store, aisles };
-        res.json(body);
-      },
+      handler: withWork((picker, req) => acceptOrder(db, picker, uuidParam(req, 'orderId'))),
+    },
+    {
+      method: 'post',
+      path: '/api/picker/items/:itemId/resolve',
+      access: ['PICKER'],
+      handler: withWork((picker, req) =>
+        resolveItem(db, picker, uuidParam(req, 'itemId'), resolveItemSchema.parse(req.body)),
+      ),
+    },
+    {
+      method: 'post',
+      path: '/api/picker/orders/:orderId/pack',
+      access: ['PICKER'],
+      handler: withWork((picker, req) => packOrder(db, picker, uuidParam(req, 'orderId'))),
     },
   ];
 }

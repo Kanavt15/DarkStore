@@ -4,7 +4,7 @@ import { expectNoSidewaysScroll, signIn } from './helpers';
 
 const homes = [
   { role: 'Customer', path: '/shop', heading: 'Everything on the shelves' },
-  { role: 'Picker', path: '/pick', heading: 'Indiranagar store' },
+  { role: 'Picker', path: '/pick', heading: 'Orders to pick' },
   { role: 'Manager', path: '/manage', heading: 'Indiranagar store' },
 ] as const;
 

@@ -7,11 +7,12 @@ import { LoadFailed, Loading, Notice } from '@/components/states';
 import { PayPanel } from '@/features/payment/pay-panel';
 import { Totals } from '@/features/shop/totals';
 import { ApiError } from '@/lib/api';
+import { formatTime, timeLeft } from '@/lib/due';
 import { formatPaise } from '@/lib/money';
-import { STATUS_TEXT } from './status';
+import { shortId } from '@/lib/short-id';
+import { useNow } from '@/lib/use-now';
+import { isOnItsWay, STATUS_TEXT } from './status';
 import { useCancelOrder, useOrder } from './use-orders';
-
-const time = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit' });
 
 export function OrderPage({ orderId }: { orderId: string }) {
   const { data: order, error, refetch } = useOrder(orderId);
@@ -38,10 +39,13 @@ export function OrderPage({ orderId }: { orderId: string }) {
 
   return (
     <>
-      <p className="text-steel">Order {order.id.slice(0, 8)}</p>
-      <h1 className="mb-6 text-3xl font-extrabold" aria-live="polite">
+      <p className="text-steel">Order {shortId(order.id)}</p>
+      <h1 className="text-3xl font-extrabold" aria-live="polite">
         {STATUS_TEXT[order.status]}
       </h1>
+      <div className="mb-6">
+        {order.promisedAt && isOnItsWay(order.status) && <DueTime promisedAt={order.promisedAt} />}
+      </div>
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-10 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="space-y-8">
           {order.status === 'PENDING_PAYMENT' ? (
@@ -54,6 +58,16 @@ export function OrderPage({ orderId }: { orderId: string }) {
         <Receipt order={order} />
       </div>
     </>
+  );
+}
+
+function DueTime({ promisedAt }: { promisedAt: string }) {
+  const { isLate } = timeLeft(promisedAt, useNow());
+  const time = formatTime(promisedAt);
+  return (
+    <p className="mt-1 text-lg">
+      {isLate ? `Running late. It was due by ${time}.` : `Due by ${time}`}
+    </p>
   );
 }
 
@@ -109,7 +123,7 @@ function Progress({ order }: { order: OrderDetail }) {
       <ol className="mt-3 border-l-4 border-petrol">
         {order.events.map((event) => (
           <li key={event.version} className="flex items-baseline gap-4 py-1.5 pl-4">
-            <span className="w-20 text-sm text-steel">{time.format(new Date(event.at))}</span>
+            <span className="w-20 text-sm text-steel">{formatTime(event.at)}</span>
             <span className="font-semibold">{STATUS_TEXT[event.status]}</span>
           </li>
         ))}
@@ -123,6 +137,7 @@ function Progress({ order }: { order: OrderDetail }) {
           ))}
         </ol>
       )}
+      <p className="mt-3 text-sm text-steel">Riders are simulated in this demo.</p>
     </section>
   );
 }
@@ -140,6 +155,11 @@ function Receipt({ order }: { order: OrderDetail }) {
             <span>
               {item.qty} × {item.name}{' '}
               <span className="whitespace-nowrap text-steel">{item.unit}</span>
+              {item.missingQty > 0 && (
+                <span className="block text-sm text-fault">
+                  {item.missingQty === item.qty ? 'Not' : `${item.missingQty} not`} on the shelf
+                </span>
+              )}
             </span>
             <span>{formatPaise(item.unitPricePaise * item.qty)}</span>
           </li>

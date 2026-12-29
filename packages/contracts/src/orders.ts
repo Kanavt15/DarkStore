@@ -71,6 +71,8 @@ export const orderDetailSchema = orderSummarySchema.extend({
   subtotalPaise: z.int(),
   deliveryFeePaise: z.int(),
   reservationExpiresAt: z.iso.datetime(),
+  /** When the order is due. Null until it is paid. */
+  promisedAt: z.iso.datetime().nullable(),
   deliveryAddress: deliveryAddressSchema,
   items: z.array(
     z.object({
@@ -79,6 +81,8 @@ export const orderDetailSchema = orderSummarySchema.extend({
       unit: z.string(),
       unitPricePaise: z.int(),
       qty: z.int(),
+      /** Units the picker could not find. Stays 0 until the order is packed. */
+      missingQty: z.int(),
     }),
   ),
   events: z.array(

@@ -12,8 +12,8 @@ The design is in [docs/architecture.md](docs/architecture.md).
 | ----- | ------------------------------------------------------- | ----- |
 | 1     | Setup, database schema, demo data, sign-in, roles       | Built |
 | 2     | Catalogue, cart, stock reservation, checkout, payments  | Built |
-| 3     | Order states, outbox, live updates, picker app          | Next  |
-| 4     | Route optimization, batching, manager dashboard, 3D map | —     |
+| 3     | Order states, outbox, live updates, picker app          | Built |
+| 4     | Route optimization, batching, manager dashboard, 3D map | Next  |
 | 5     | Demand forecasts, observability, load tests, deployment | —     |
 
 ## Run it locally
@@ -38,8 +38,13 @@ Sign in with the `DEMO_PASSWORD` from `.env` (`darkstore-demo` unless you change
 
 Product names are generic and prices are illustrative.
 
-`pnpm dev` runs three processes: the web app, the API, and a worker that expires unpaid
-orders and sends refunds.
+`pnpm dev` runs three processes: the web app, the API, and a worker that sends out events,
+expires unpaid orders, sends refunds and simulates delivery.
+
+To follow one order from both sides, sign in as the customer in one browser and as the
+picker in another (or a private window). Pay for an order, pick it at `/pick`, and watch the
+customer's page change by itself. Once packed, it is delivered after about a minute;
+`DISPATCH_AFTER_SECONDS` and `DELIVER_AFTER_SECONDS` in `.env` control that.
 
 ## Payments
 
@@ -64,13 +69,15 @@ pnpm test:e2e    # browser tests; first run: pnpm --filter @darkstore/e2e exec p
 ```
 
 Integration tests use real Postgres and Redis from Docker. Each test file gets its own
-copy of a migrated database, and the development database is never touched.
+copy of a migrated database and its own Redis prefix, and development data is never touched.
+One of them starts the real worker process and kills it three times while orders are being
+paid, then checks that every event arrived and none was counted twice.
 
 ## Where things are
 
 | Path                 | What it holds                                               |
 | -------------------- | ----------------------------------------------------------- |
-| `apps/api`           | Express API                                                 |
+| `apps/api`           | Express API, Socket.IO server and worker                    |
 | `apps/web`           | Next.js app for all three roles                             |
 | `packages/contracts` | Schemas and types shared by the API and the web app         |
 | `packages/db`        | Drizzle schema, migrations, demo data, test database helper |

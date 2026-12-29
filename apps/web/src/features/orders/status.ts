@@ -15,3 +15,7 @@ export const STATUS_TEXT: Record<OrderStatus, string> = {
 
 const FINAL: readonly OrderStatus[] = ['DELIVERED', 'CANCELLED', 'EXPIRED', 'REFUNDED'];
 export const isFinal = (status: OrderStatus): boolean => FINAL.includes(status);
+
+/** Paid for and not at the door yet. */
+export const isOnItsWay = (status: OrderStatus): boolean =>
+  status === 'PAID' || status === 'PICKING' || status === 'PACKED' || status === 'OUT_FOR_DELIVERY';

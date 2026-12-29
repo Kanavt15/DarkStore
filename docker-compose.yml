@@ -21,8 +21,16 @@ services:
 
   redis:
     image: redis:8-alpine
-    # noeviction: evicting a queued job would silently lose work.
-    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    # Queued events are work, not cache. They are written to disk before Redis
+    # answers, and never evicted.
+    command:
+      - redis-server
+      - --appendonly
+      - 'yes'
+      - --appendfsync
+      - always
+      - --maxmemory-policy
+      - noeviction
     ports:
       - '127.0.0.1:${REDIS_PORT:-6380}:6379'
     volumes:
