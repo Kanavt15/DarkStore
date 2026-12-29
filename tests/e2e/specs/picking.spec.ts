@@ -93,19 +93,23 @@ test('a page that lost its connection catches up when it is back', async ({ page
   await placeOrder(page);
   await pay(page);
   await expect.poll(() => socket.accepted).toBeGreaterThan(0);
-  // The page still fetches the order once for its payment, which must not hide the outage.
+  const otherTab = await page.context().newPage();
+  await otherTab.goto(page.url());
+  await expect(status(otherTab, 'Paid')).toBeVisible();
+  // Fetches still running for the payment must not hide the outage.
   await page.waitForLoadState('networkidle');
 
   const before = socket.accepted;
   let restoreNetwork = () => {};
   socket.network = new Promise((resolve) => (restoreNetwork = resolve));
   await socket.drop();
-  // Happens elsewhere, so this page is not told.
-  const response = await page.request.post(`/api/orders/${orderId(page)}/cancel`);
-  expect(response.status()).toBe(200);
+  await otherTab.getByRole('button', { name: 'Cancel order' }).click();
+  // Once the other tab knows, every message has been sent, and this page got none.
+  await expect(status(otherTab, 'Refunded')).toBeVisible();
   await expect(status(page, 'Paid')).toBeVisible();
+
   restoreNetwork();
-  await expect(page.getByRole('heading', { level: 1, name: /Cancelled|Refunded/ })).toBeVisible();
+  await expect(status(page, 'Refunded')).toBeVisible();
   expect(socket.accepted).toBeGreaterThan(before);
 });
 

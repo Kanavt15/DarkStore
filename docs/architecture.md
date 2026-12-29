@@ -72,8 +72,8 @@ covers only what no earlier refund already does, sent or not.
 
 The relay picks up unpublished rows with `FOR UPDATE SKIP LOCKED`, adds them to a BullMQ
 queue, then marks them published, four times a second. A crash in between causes a repeat,
-never a loss. If a worker dies while handling an event, another takes it over after about
-five seconds.
+never a loss. If a worker dies while handling an event, another takes it over within about
+eight seconds.
 
 | Consumer   | What it does                                    | Why a repeat is harmless                                             |
 | ---------- | ----------------------------------------------- | -------------------------------------------------------------------- |
