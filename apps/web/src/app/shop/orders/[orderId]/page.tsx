@@ -4,7 +4,7 @@ import { AppShell } from '@/features/session/app-shell';
 
 export const metadata: Metadata = { title: 'Order' };
 
-export default async function Page({ params }: PageProps<'/shop/orders/[orderId]'>) {
+export default async function Page({ params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params;
   return (
     <AppShell role="CUSTOMER">

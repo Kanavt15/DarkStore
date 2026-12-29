@@ -4,7 +4,12 @@ import { LoginForm } from '@/features/session/login-form';
 
 export const metadata: Metadata = { title: 'Sign in' };
 
-export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
+// Written out, because Next's own PageProps only exists after a build step that lint does not run.
+interface Props {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+export default async function LoginPage({ searchParams }: Props) {
   const { next } = await searchParams;
   return (
     <main className="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-20">
