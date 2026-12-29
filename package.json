@@ -1,0 +1,40 @@
+{
+  "name": "darkstore-os",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Operations platform for a 10-minute grocery dark store",
+  "type": "module",
+  "engines": {
+    "node": ">=24",
+    "pnpm": ">=11"
+  },
+  "packageManager": "pnpm@11.7.0",
+  "scripts": {
+    "bootstrap": "node scripts/bootstrap.mjs",
+    "dev": "pnpm --parallel --filter @darkstore/api --filter @darkstore/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r --parallel typecheck",
+    "lint": "eslint . --cache --cache-location node_modules/.cache/eslint/",
+    "format": "prettier --write . --cache",
+    "format:check": "prettier --check . --cache",
+    "test": "pnpm -r --parallel test",
+    "test:e2e": "pnpm --filter @darkstore/e2e test:e2e",
+    "check": "node scripts/check.mjs",
+    "infra:up": "docker compose up -d --wait",
+    "infra:down": "docker compose down",
+    "db:generate": "pnpm --filter @darkstore/db generate",
+    "db:migrate": "pnpm --filter @darkstore/db migrate",
+    "db:seed": "pnpm --filter @darkstore/db seed"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@next/eslint-plugin-next": "^16.5.3",
+    "@types/node": "catalog:",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.0.0",
+    "prettier": "^3.10.3",
+    "typescript": "catalog:",
+    "typescript-eslint": "^8.70.0"
+  }
+}

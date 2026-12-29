@@ -1,0 +1,142 @@
+# Architecture
+
+DarkStore OS runs a single 10-minute grocery store: customers order, pickers collect
+the items, and a manager watches the floor. This document is the design the code
+follows. [What exists today](../README.md#status) is listed in the README.
+
+## Processes
+
+```
+ Browser: customer / picker / manager
+      │ HTTPS, httpOnly cookies        │ WebSocket
+      ▼                                ▼
+ ┌─────────────── one origin (Caddy in production) ──────────┐
+ │  web: Next.js            api: Express + Socket.IO         │
+ └────────────────────────────┬───────────────────▲──────────┘
+                              │ transactions      │ "order X changed, v7"
+                              ▼                   │
+                         PostgreSQL            Redis: BullMQ, socket
+                     (source of truth)         fan-out, rate limits
+                              ▲                   ▲
+                              └── worker process ─┘
+                    outbox relay · event consumers · sweeps
+                    (expiry, delivery simulation, refund retry)
+
+ Payments: PaymentProvider → Mock | Razorpay test mode
+ Forecast: ForecastProvider → StockSense, falls back to MovingAverage
+```
+
+- The API and worker are one codebase with two entry points. They share domain logic
+  but run and crash separately.
+- Postgres holds all the truth. Expiry, delivery and refund retries are sweeps over
+  database rows. Losing Redis can lose live notifications, but never an order or refund.
+- Socket messages carry only an ID and a version. Clients refetch from the API, so a
+  missed or repeated message is harmless.
+
+## Checkout
+
+1. One transaction inserts the idempotency key, order, items and payment row.
+2. It then locks the inventory rows in `product_id` order, checks them, reserves stock
+   and writes the outbox row. Stock is locked last to keep the lock short.
+3. The payment provider is called after commit. A short lease on the payment row stops
+   parallel retries from creating two provider orders.
+
+Every flow takes locks in the same order: order, payment, then inventory by product.
+
+## Payment webhooks
+
+1. Verify the HMAC signature on the raw body, then the amount and currency.
+2. Insert the provider's event ID and apply the change in one transaction. A duplicate
+   hits the unique constraint and does nothing.
+3. Payment status only moves forward, so a late `failed` cannot undo `captured`.
+
+If money arrives after the reservation expired, the order takes the stock again if it
+can, and is refunded if it cannot.
+
+## Outbox
+
+The relay picks up unpublished rows with `FOR UPDATE SKIP LOCKED`, queues them, then
+marks them published. A crash in between causes a repeat, never a loss. Consumers record
+each event ID in the same transaction as their own changes, so a repeat does nothing.
+
+## Access control
+
+- Both tokens live in httpOnly cookies. The access token is a 10-minute JWT. The refresh
+  token is random, stored only as a hash, and replaced every time it is used.
+- Using a replaced refresh token again revokes that whole login. A 10-second grace window
+  covers two tabs refreshing at once.
+- Every route declares who may call it, and a test fails if a non-public route answers an
+  anonymous request.
+- One policy function per resource will guard both its HTTP route and its socket room.
+  People who may not see an order get a 404, so its existence is not revealed.
+
+## Picking routes
+
+Breadth-first search on the store grid gives walking distances. Nearest-neighbour builds a
+first route and 2-opt improves it. This gives a good route, not a guaranteed shortest one.
+Every trip is a batch, even when it covers a single order.
+
+## Order state machine
+
+```
+PENDING_PAYMENT ─► PAID ─► PICKING ─► PACKED ─► OUT_FOR_DELIVERY ─► DELIVERED
+   │       │        ▲ │       │          │
+   │       ▼        │ └───────┴──────────┴──► CANCELLED ─► REFUNDED
+   │    EXPIRED ────┘                          ▲              ▲
+   │       └───────────────────────────────────┼──────────────┘
+   └───────────────────────────────────────────┘
+```
+
+| From → To                             | Trigger                                    | Stock effect                               |
+| ------------------------------------- | ------------------------------------------ | ------------------------------------------ |
+| new → PENDING_PAYMENT                 | Customer checks out                        | `reserved += q`                            |
+| PENDING_PAYMENT → PAID                | Payment captured                           | None; the hold no longer expires           |
+| PENDING_PAYMENT → EXPIRED             | 10-minute sweep                            | `reserved -= q`                            |
+| EXPIRED → PAID                        | Late payment, stock available              | `reserved += q`                            |
+| EXPIRED → REFUNDED                    | Late payment, stock gone, refund completed | None                                       |
+| PAID → PICKING                        | Picker accepts                             | None                                       |
+| _(item picked)_                       | Picker                                     | `on_hand -= q`, `reserved -= q`            |
+| _(item missing)_                      | Picker                                     | Same, logged as `PICK_MISSING`             |
+| PICKING → PACKED                      | Picker, once every item is resolved        | None                                       |
+| PACKED → OUT_FOR_DELIVERY → DELIVERED | Simulated                                  | None                                       |
+| PENDING_PAYMENT or PAID → CANCELLED   | Customer or manager                        | Release the hold                           |
+| PICKING or PACKED → CANCELLED         | Manager, or every item missing             | Release unpicked units, return picked ones |
+| CANCELLED → REFUNDED                  | Refund completed, if the order was paid    | None                                       |
+
+One function makes every change. In a single transaction it locks the order, checks the
+transition, raises `version`, and writes the `order_events` and `outbox` rows.
+
+## Product rules
+
+- **Missing items:** the order continues and the customer gets a partial refund. If
+  everything is missing, the order is cancelled and refunded.
+- **Cancelling:** customers can cancel until picking starts, managers until dispatch.
+  There are no refunds after delivery.
+- **`REFUNDED` means the refund has completed.** Until then the order stays `CANCELLED` or
+  `EXPIRED` with a refund pending.
+- **Browsing is public; the cart needs a login.** Prices include tax. A flat delivery fee
+  applies below a set order value.
+- **Rush hour always uses the mock payment provider.** Its orders are flagged as simulated
+  and left out of demand data.
+
+## Data model
+
+The schema lives in [`packages/db/src/schema`](../packages/db/src/schema). Money is integer
+paise and times are `timestamptz`.
+
+| Area           | Tables                                                                |
+| -------------- | --------------------------------------------------------------------- |
+| Store, people  | `stores`, `shelves`, `users`, `refresh_tokens`                        |
+| Catalog, stock | `categories`, `products`, `inventory`, `stock_movements`              |
+| Orders         | `cart_items`, `orders`, `order_items`, `reservations`, `order_events` |
+| Payments       | `idempotency_keys`, `payments`, `refunds`, `webhook_events`           |
+| Picking        | `pick_batches`                                                        |
+| Events, demand | `outbox`, `processed_events`, `hourly_demand`                         |
+
+- Sellable stock is `on_hand - reserved`. Check constraints keep both non-negative and
+  `reserved` within `on_hand`, as a backstop if application code is ever wrong.
+- `stock_movements` is an append-only ledger. Its sums must reproduce `inventory`, which
+  gives the load tests something exact to verify.
+- Low stock, delayed orders and picker positions are computed, not stored, so they cannot
+  go stale.
+- Demand history created by the seed is marked `SEED`, so it never passes for real data.
