@@ -35,6 +35,17 @@
   }
 }
 
+/* Most things load too quickly for a message to be anything but a flash. */
+.shown-late {
+  animation: stay-hidden 1s;
+}
+@keyframes stay-hidden {
+  from,
+  to {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

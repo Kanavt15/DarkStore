@@ -1,11 +1,18 @@
 import type { ReactNode } from 'react';
 import { Button } from './button';
 
-/** Holds the space content will take, so the page does not jump when it arrives. */
+/**
+ * Holds the space content will take, so the page does not jump when it arrives. It stands
+ * still: a block this size that keeps pulsing takes a lot of processor time on computers
+ * without graphics acceleration, and so delays the very thing it is waiting for.
+ */
 export function Loading({ label, className = 'h-40' }: { label: string; className?: string }) {
   return (
-    <div role="status" className={`animate-pulse rounded bg-line/50 ${className}`}>
-      <span className="sr-only">{label}</span>
+    <div
+      role="status"
+      className={`flex items-center justify-center rounded bg-line/50 p-4 ${className}`}
+    >
+      <span className="shown-late">{label}</span>
     </div>
   );
 }
