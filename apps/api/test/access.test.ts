@@ -1,4 +1,4 @@
-import type { ManagerOverview, PickerOverview } from '@darkstore/contracts';
+import type { ManagerOverview, PickerOverview, StorePlan } from '@darkstore/contracts';
 import { inventory, stores, users } from '@darkstore/db';
 import { eq } from 'drizzle-orm';
 import request from 'supertest';
@@ -104,6 +104,13 @@ describe('overviews', () => {
     expect(body.aisles.map((aisle) => aisle.aisle).join('')).toBe('ABCDEFGHIJ');
     expect(body.aisles.every((aisle) => aisle.shelves === 10)).toBe(true);
     expect(body.aisles.reduce((total, aisle) => total + aisle.products, 0)).toBe(200);
+  });
+
+  it('gives staff the floor plan with every shelf drawn where the layout has one', async () => {
+    const picker = await api.signIn('picker');
+    const { body } = (await picker.get('/api/store/plan').expect(200)) as { body: StorePlan };
+    expect(body.shelves).toHaveLength(100);
+    expect(body.shelves.every(({ x, y }) => body.layout.rows[y]?.[x] === 'S')).toBe(true);
   });
 
   it('never shows staff another store', async () => {

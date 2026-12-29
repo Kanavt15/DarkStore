@@ -9,6 +9,7 @@ import { authRoutes } from './modules/auth/routes';
 import { healthRoutes } from './modules/health/routes';
 import { managerRoutes } from './modules/manager/routes';
 import { pickingRoutes } from './modules/picking/routes';
+import { storeRoutes } from './modules/store/routes';
 import type { Config } from './platform/config';
 import { errorHandler, notFoundHandler } from './platform/errors';
 import { requestLogger } from './platform/logger';
@@ -34,6 +35,7 @@ export function createApp(deps: AppDependencies) {
     ...authRoutes({ ...deps, accessTokens }),
     ...managerRoutes(deps),
     ...pickingRoutes(deps),
+    ...storeRoutes(deps),
   ];
 
   const app = express();

@@ -1,0 +1,43 @@
+@import 'tailwindcss';
+
+/* Colours come from the building: painted floor, steel racking, floor tape. */
+@theme {
+  --color-floor: #e7ebec;
+  --color-panel: #fcfdfd;
+  --color-line: #c5cfd2;
+  --color-rack: #a9b8bd;
+  --color-ink: #14272e;
+  --color-steel: #52636a;
+  --color-petrol: #0e5266;
+  --color-petrol-deep: #0a3d4d;
+  /* Reserved for things that need someone's attention. */
+  --color-tape: #f2b33d;
+  --color-fault: #a8322b;
+  --font-sans: 'Overpass Variable', system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    background: var(--color-floor);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+  }
+
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-petrol);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
