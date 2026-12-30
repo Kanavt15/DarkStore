@@ -1,3 +1,6 @@
+/** Averages do not add up exactly in floating point, and 5.0000001 must not become 6. */
+const ROUNDING = 1e-6;
+
 /**
  * How much of a product to bring in, given what it is expected to sell in each coming
  * hour. The aim is to still be above the alert level at the end, so a product that is
@@ -18,11 +21,12 @@ export function suggestRestock(
   hourlyUnits.forEach((units, hour) => {
     // Runs out part of the way through the hour that needs more than is left.
     const left = available - expectedUnits;
-    if (emptyInHours === null && units >= left) emptyInHours = hour + left / units;
+    if (emptyInHours === null && left - units <= ROUNDING) {
+      emptyInHours = hour + (units > 0 ? Math.min(1, left / units) : 0);
+    }
     expectedUnits += units;
   });
-  // Averages do not add up exactly in floating point, and 5.0000001 must not become 6.
-  const wholeUnits = Math.ceil(expectedUnits - 1e-6);
+  const wholeUnits = Math.ceil(expectedUnits - ROUNDING);
   const suggestedUnits = Math.max(0, wholeUnits + threshold + 1 - available);
   return { expectedUnits, suggestedUnits, emptyInHours };
 }

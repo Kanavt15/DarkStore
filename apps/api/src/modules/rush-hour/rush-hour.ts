@@ -1,10 +1,7 @@
-import type { RushHour } from '@darkstore/contracts';
+import { RUSH_HOUR, type RushHour } from '@darkstore/contracts';
 import { rushHours, stores, type Database } from '@darkstore/db';
 import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import { createSimulatedPeople } from './people';
-
-/** Enough to fill the board and the floor, and over soon enough to watch it recover. */
-export const RUSH_HOUR = { seconds: 120, orders: 40 };
 
 const isRunning = (storeId: string) =>
   and(eq(rushHours.storeId, storeId), gt(rushHours.endsAt, sql`now()`));

@@ -3,6 +3,7 @@ import { API_PORT, WEB_PORT } from './ports.mjs';
 
 const isCI = Boolean(process.env.CI);
 const QUIET = 'quiet-store.spec.ts';
+const BUSY = 'busy-store.spec.ts';
 
 export default defineConfig({
   testDir: './specs',
@@ -17,14 +18,21 @@ export default defineConfig({
     launchOptions: { args: ['--enable-unsafe-swiftshader'] },
   },
   projects: [
-    { name: 'desktop', testIgnore: QUIET, use: { ...devices['Desktop Chrome'] } },
-    { name: 'phone', testIgnore: QUIET, use: { ...devices['Pixel 7'] } },
+    { name: 'desktop', testIgnore: [QUIET, BUSY], use: { ...devices['Desktop Chrome'] } },
+    { name: 'phone', testIgnore: [QUIET, BUSY], use: { ...devices['Pixel 7'] } },
     {
       name: 'quiet store',
       testMatch: QUIET,
       use: { ...devices['Desktop Chrome'] },
-      // Which orders are picked together depends on every order waiting, so this goes last.
+      // Which orders are picked together depends on every order waiting, so this goes later.
       dependencies: ['desktop', 'phone'],
+    },
+    {
+      name: 'busy store',
+      testMatch: BUSY,
+      use: { ...devices['Desktop Chrome'] },
+      // Fills the shelves and sends in orders, which would upset every other test.
+      dependencies: ['quiet store'],
     },
   ],
   webServer: [

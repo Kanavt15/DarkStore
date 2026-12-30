@@ -52,6 +52,9 @@ const activeTripSchema = z.object({
 });
 export type ActiveTrip = z.infer<typeof activeTripSchema>;
 
+/** Enough to fill the board and the floor, and over soon enough to watch it recover. */
+export const RUSH_HOUR = { seconds: 120, orders: 40 };
+
 /** A demo that sends in simulated orders until it ends. */
 const rushHourSchema = z.object({
   endsAt: z.iso.datetime(),

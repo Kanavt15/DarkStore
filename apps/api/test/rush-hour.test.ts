@@ -1,4 +1,4 @@
-import type { ManagerOverview } from '@darkstore/contracts';
+import { RUSH_HOUR, type ManagerOverview } from '@darkstore/contracts';
 import {
   orderItems,
   orders,
@@ -20,7 +20,6 @@ import { paymentProviders } from '../src/modules/payments/provider';
 import { sendDueRefunds } from '../src/modules/payments/refund-sweep';
 import { setUpPayments } from '../src/modules/payments/setup';
 import { movePickers, readyAt } from '../src/modules/rush-hour/pickers';
-import { RUSH_HOUR } from '../src/modules/rush-hour/rush-hour';
 import { ordersDue, sendShoppers, type RushHourDeps } from '../src/modules/rush-hour/shoppers';
 import { simulateRushHour } from '../src/modules/rush-hour/sweep';
 import { startTestApp, type TestApp } from './helpers';

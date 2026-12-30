@@ -87,6 +87,15 @@ describe('the suggestion', () => {
     expect(emptyIn(1, [0, 0, 4])).toBe(2.25);
   });
 
+  it('stays a number when fractions add up to exactly what is on the shelf', () => {
+    // Averages over two weeks are fourteenths, which floating point cannot hold exactly.
+    for (let units = 1; units < 14; units++) {
+      const quietEvening = [...Array<number>(14).fill(units / 14), 0, 0, 0];
+      const { emptyInHours } = suggestRestock({ available: units, threshold: 0 }, quietEvening);
+      expect(emptyInHours, `${units} fourteenths`).toBeCloseTo(14, 6);
+    }
+  });
+
   it('does not round a sum of fractions up to one unit too many', () => {
     const tenths = Array<number>(30).fill(0.1);
     expect(tenths.reduce((a, b) => a + b)).toBeGreaterThan(3);

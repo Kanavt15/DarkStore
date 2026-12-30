@@ -86,7 +86,7 @@ function Lane({
 
 function Card({ order, now }: { order: BoardOrder; now: number }) {
   const due = timeLeft(order.promisedAt, now);
-  const { unitCount, checkedCount, lineCount, pickerName } = order;
+  const { unitCount, checkedCount, lineCount, pickerName, isSimulated } = order;
   return (
     <Link
       href={`/manage/orders/${order.id}`}
@@ -94,8 +94,9 @@ function Card({ order, now }: { order: BoardOrder; now: number }) {
         due.isLate ? 'border-fault' : 'border-transparent'
       }`}
     >
-      <span className={`block text-lg font-bold ${due.isLate ? 'text-fault' : ''}`}>
-        {due.text}
+      <span className="flex items-baseline justify-between gap-4">
+        <span className={`text-lg font-bold ${due.isLate ? 'text-fault' : ''}`}>{due.text}</span>
+        {isSimulated && <span className="text-sm text-steel">Simulated</span>}
       </span>
       <span className="block text-steel">
         {unitCount} {unitCount === 1 ? 'item' : 'items'}, order {shortId(order.id)}

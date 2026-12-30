@@ -3,6 +3,12 @@ const MINUTE_MS = 60_000;
 const clock = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit' });
 export const formatTime = (iso: string): string => clock.format(new Date(iso));
 
+/** A time within the coming day, which may be tomorrow by then. */
+export function formatMoment(iso: string, now: number): string {
+  const isToday = new Date(iso).toDateString() === new Date(now).toDateString();
+  return isToday ? formatTime(iso) : `${formatTime(iso)} tomorrow`;
+}
+
 /** How long is left until a promise runs out, in words. */
 export function timeLeft(promisedAt: string, now: number): { text: string; isLate: boolean } {
   const ms = new Date(promisedAt).getTime() - now;

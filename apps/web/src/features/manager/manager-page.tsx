@@ -9,15 +9,13 @@ import { useIsLive } from '@/features/realtime/realtime-provider';
 import { StoreMap } from '@/features/store-plan/store-map';
 import { useStorePlan } from '@/features/store-plan/use-store-plan';
 import { timeLeft } from '@/lib/due';
+import { count, formatNumber } from '@/lib/number';
 import { shortId } from '@/lib/short-id';
 import { useNow } from '@/lib/use-now';
 import { BOARD_TEXT } from './board-status';
 import { OrderBoard } from './order-board';
+import { RushHour } from './rush-hour';
 import { useOverview } from './use-store';
-
-const number = new Intl.NumberFormat('en-IN');
-const count = (total: number, one: string, many = `${one}s`) =>
-  `${number.format(total)} ${total === 1 ? one : many}`;
 
 export function ManagerPage() {
   const overview = useOverview();
@@ -32,7 +30,7 @@ export function ManagerPage() {
       <Loading label="Loading your store" className="h-96" />
     );
   }
-  const { store, orders, orderCounts, trips, lowStock, walking } = overview.data;
+  const { store, orders, orderCounts, trips, lowStock, walking, rushHour } = overview.data;
   const total = Object.values(orderCounts).reduce((sum, orders) => sum + orders, 0);
   const late = orders.filter((order) => timeLeft(order.promisedAt, now).isLate);
 
@@ -45,6 +43,7 @@ export function ManagerPage() {
         {trips.length === 0 ? 'Nobody is picking' : `${count(trips.length, 'picker')} on the floor`}
         .
       </p>
+      <RushHour rushHour={rushHour} now={now} />
       {!isLive && (
         <p role="status" className="mt-4 border-l-4 border-tape bg-panel p-4">
           Live updates are off. This page checks for changes every few seconds.
@@ -195,7 +194,7 @@ function LowStock({
                     {item.name} <span className="whitespace-nowrap text-steel">{item.unit}</span>
                   </span>
                   <span className="text-right leading-snug">
-                    <strong>{number.format(item.onHand - item.reserved)}</strong> left
+                    <strong>{formatNumber(item.onHand - item.reserved)}</strong> left
                     <span className="block text-sm text-steel">alert at {item.threshold}</span>
                   </span>
                 </li>
@@ -243,7 +242,7 @@ function Walking({ walking }: { walking: ManagerOverview['walking'] }) {
                   style={{ width: `${(metres / longest) * 100}%` }}
                 />
               </span>
-              <span className="w-20 pt-1 text-right">{number.format(metres)} m</span>
+              <span className="w-20 pt-1 text-right">{formatNumber(metres)} m</span>
             </dd>
           </div>
         ))}

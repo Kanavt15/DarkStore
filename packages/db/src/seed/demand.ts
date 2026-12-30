@@ -1,10 +1,9 @@
 import type { Database } from '../client';
 import { hourlyDemand, inventory, products } from '../schema/index';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 const HOUR_MS = 60 * 60 * 1000;
 const HISTORY_DAYS = 14;
-const ROWS_PER_INSERT = 5_000;
 
 /** India is five and a half hours ahead of UTC, all year. */
 const LOCAL_OFFSET_HOURS = 5.5;
@@ -47,19 +46,27 @@ export async function seedDemandHistory(db: Database, options: { now?: Date } = 
     .from(inventory)
     .innerJoin(products, eq(products.id, inventory.productId));
 
-  const rows: (typeof hourlyDemand.$inferInsert)[] = [];
+  const rows: { storeId: string; productId: string; hour: string; units: number }[] = [];
   for (const { storeId, productId, sku } of stocked) {
     for (let back = HISTORY_DAYS * 24; back > 0; back--) {
       const hour = thisHour - back * HOUR_MS;
       const units = demandAt(sku, hour);
-      if (units > 0) rows.push({ storeId, productId, hour: new Date(hour), source: 'SEED', units });
+      if (units > 0) {
+        rows.push({ storeId, productId, hour: new Date(hour).toISOString(), units });
+      }
     }
   }
-  for (let start = 0; start < rows.length; start += ROWS_PER_INSERT) {
-    await db
-      .insert(hourlyDemand)
-      .values(rows.slice(start, start + ROWS_PER_INSERT))
-      .onConflictDoNothing();
-  }
+  // One array per column. As separate values, this many rows take a hundred thousand parameters.
+  const column = (name: keyof (typeof rows)[number]) => sql.param(rows.map((row) => row[name]));
+  await db.execute(sql`
+    INSERT INTO ${hourlyDemand} (store_id, product_id, hour, source, units)
+    SELECT store_id, product_id, hour, 'SEED', units
+    FROM unnest(
+      ${column('storeId')}::uuid[],
+      ${column('productId')}::uuid[],
+      ${column('hour')}::timestamptz[],
+      ${column('units')}::int[]
+    ) AS made_up (store_id, product_id, hour, units)
+    ON CONFLICT DO NOTHING`);
   return { rows: rows.length, units: rows.reduce((total, row) => total + row.units, 0) };
 }

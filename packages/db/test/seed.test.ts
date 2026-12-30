@@ -134,7 +134,9 @@ describe('demo sales history', () => {
     const before = await history();
     await seedDemandHistory(database.db, { now: new Date('2026-12-30T12:00:00Z') });
     const after = await history();
-    expect(after.slice(0, before.length)).toEqual(before);
+    // As text, because comparing this many objects takes longer than everything else here.
+    const text = (rows: typeof before) => rows.map((row) => JSON.stringify(row)).join('\n');
+    expect(text(after.slice(0, before.length)) === text(before)).toBe(true);
     const added = after.slice(before.length).map((row) => row.hour.toISOString());
     expect(new Set(added)).toEqual(
       new Set(['2026-12-30T10:00:00.000Z', '2026-12-30T11:00:00.000Z']),

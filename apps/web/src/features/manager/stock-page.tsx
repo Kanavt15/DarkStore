@@ -6,9 +6,8 @@ import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { ShelfTag } from '@/components/shelf-tag';
 import { LoadFailed, Loading } from '@/components/states';
+import { formatNumber } from '@/lib/number';
 import { useStock } from './use-store';
-
-const number = new Intl.NumberFormat('en-IN');
 
 function matches({ name, unit, shelfCode }: StockLevel, search: string): boolean {
   const text = `${name} ${unit} ${shelfCode}`.toLowerCase();
@@ -39,7 +38,7 @@ export function StockPage() {
     <>
       <h1 className="text-3xl font-extrabold">Stock</h1>
       <p className="mt-1 text-steel">
-        {number.format(units)} units of {number.format(products.length)} products on the shelves.
+        {formatNumber(units)} units of {formatNumber(products.length)} products on the shelves.
       </p>
       <div className="mt-6 flex flex-wrap items-end gap-x-8 gap-y-3">
         <div className="w-full max-w-sm">
@@ -132,21 +131,21 @@ function StockTable({ items }: { items: StockLevel[] }) {
             <th scope="row" className="py-2 text-left leading-snug font-normal">
               {item.name} <span className="whitespace-nowrap text-steel">{item.unit}</span>
               <span className="block text-sm text-steel md:hidden">
-                {number.format(item.onHand)} on the shelf, {number.format(item.reserved)} held,
-                alert at {item.threshold}
+                {formatNumber(item.onHand)} on the shelf, {formatNumber(item.reserved)} held, alert
+                at {item.threshold}
               </span>
             </th>
-            <td className={`${amount} max-md:hidden`}>{number.format(item.onHand)}</td>
-            <td className={`${amount} max-md:hidden`}>{number.format(item.reserved)}</td>
+            <td className={`${amount} max-md:hidden`}>{formatNumber(item.onHand)}</td>
+            <td className={`${amount} max-md:hidden`}>{formatNumber(item.reserved)}</td>
             <td className={amount}>
               <span
                 className={`-mr-2 inline-block min-w-12 px-2 pt-1 font-bold ${item.isLow ? 'bg-tape' : ''}`}
               >
-                {number.format(item.onHand - item.reserved)}
+                {formatNumber(item.onHand - item.reserved)}
               </span>
               {item.isLow && <span className="sr-only"> running low</span>}
             </td>
-            <td className={`${amount} max-md:hidden`}>{number.format(item.threshold)}</td>
+            <td className={`${amount} max-md:hidden`}>{formatNumber(item.threshold)}</td>
           </tr>
         ))}
       </tbody>

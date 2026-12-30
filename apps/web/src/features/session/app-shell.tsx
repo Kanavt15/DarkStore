@@ -50,6 +50,7 @@ export function AppShell({ role, children }: { role?: Role; children: ReactNode 
               links={[
                 { href: '/manage', label: 'Store' },
                 { href: '/manage/stock', label: 'Stock' },
+                { href: '/manage/restock', label: 'Restock' },
               ]}
             />
           )}
