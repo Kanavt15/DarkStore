@@ -8,6 +8,9 @@ if (existsSync(`${root}.env`)) process.loadEnvFile(`${root}.env`);
 const config: NextConfig = {
   transpilePackages: ['@darkstore/contracts'],
   turbopack: { root },
+  // For the container image: a server with only the files it needs.
+  output: process.env.STANDALONE ? 'standalone' : undefined,
+  outputFileTracingRoot: root,
   poweredByHeader: false,
   // The browser only ever talks to one origin, so session cookies stay first-party.
   rewrites: () =>

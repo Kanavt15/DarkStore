@@ -51,3 +51,30 @@ jobs:
           path: |
             tests/e2e/playwright-report
             tests/e2e/test-results
+
+  # Builds the images that would be deployed, starts them, and uses the result over HTTPS.
+  deployment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SITE_ADDRESS: localhost
+      SHOW_DEMO_ACCOUNTS: 'true'
+      DEMO_PASSWORD: only-for-this-run
+      COMPOSE_FILE: compose.prod.yml
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Make up secrets
+        run: |
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - run: docker compose up -d --build --wait
+      - run: docker compose run --rm seed
+      - run: docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt root.crt
+      - run: node scripts/smoke.mjs https://localhost
+        env:
+          NODE_EXTRA_CA_CERTS: root.crt
+      - if: failure()
+        run: docker compose logs --tail 100

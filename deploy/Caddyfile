@@ -1,0 +1,17 @@
+# Everything is served from one address, so session cookies stay first-party and the
+# browser needs no cross-origin exceptions. Caddy gets the certificate and renews it.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# WebSockets included: they are ordinary requests to /api/socket until they are upgraded.
+	@api path /api/* /health/*
+	handle @api {
+		reverse_proxy api:4000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+
+	@public not host localhost
+	header @public Strict-Transport-Security "max-age=31536000"
+}

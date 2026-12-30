@@ -1,0 +1,143 @@
+# The whole platform on one machine, behind HTTPS. See docs/deployment.md.
+name: darkstore-prod
+
+x-app: &app
+  image: darkstore-api
+  # Built by the `api` service below. There is nowhere to download it from.
+  pull_policy: never
+  restart: unless-stopped
+  environment: &app-environment
+    DATABASE_URL: postgres://darkstore:${POSTGRES_PASSWORD:?set it in .env.production}@postgres:5432/darkstore
+    REDIS_URL: redis://redis:6379
+    JWT_SECRET: ${JWT_SECRET:?set it in .env.production}
+    # The browser sends this back, and it has to match exactly.
+    WEB_ORIGINS: ${WEB_ORIGIN:-https://${SITE_ADDRESS:?set it in .env.production}}
+    # Only Caddy can reach the API, and it does so from a private address.
+    TRUST_PROXY: uniquelocal
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
+    RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+    RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+    RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+    STOCKSENSE_URL: ${STOCKSENSE_URL:-}
+  # Requests and jobs in progress get ten seconds to finish.
+  stop_grace_period: 15s
+  logging: &logging
+    driver: json-file
+    options: { max-size: 10m, max-file: '5' }
+
+x-healthy: &healthy
+  interval: 5s
+  timeout: 3s
+  retries: 5
+  start_period: 30s
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - '${HTTP_PORT:-80}:80'
+      - '${HTTPS_PORT:-443}:443'
+      - '${HTTPS_PORT:-443}:443/udp'
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set it in .env.production}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_healthy }
+    logging: *logging
+
+  web:
+    build: { context: ., target: web }
+    image: darkstore-web
+    restart: unless-stopped
+    environment:
+      SHOW_DEMO_ACCOUNTS: ${SHOW_DEMO_ACCOUNTS:-false}
+    healthcheck:
+      <<: *healthy
+      test: ['CMD', 'wget', '-qO', '/dev/null', 'http://127.0.0.1:3000/login']
+    logging: *logging
+
+  api:
+    <<: *app
+    build: { context: ., target: api }
+    pull_policy: build
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      <<: *healthy
+      test: ['CMD', 'wget', '-qO', '/dev/null', 'http://127.0.0.1:4000/health/ready']
+
+  worker:
+    <<: *app
+    command: ['node', '--enable-source-maps', 'dist/worker.js']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      <<: *healthy
+      test: ['CMD', 'wget', '-qO', '/dev/null', 'http://127.0.0.1:4002/ready']
+
+  # Runs before every start of the API and exits.
+  migrate:
+    <<: *app
+    restart: 'no'
+    command: ['node', '--enable-source-maps', 'dist/db.js', 'migrate']
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Runs only when asked: `docker compose ... run --rm seed`.
+  seed:
+    <<: *app
+    restart: 'no'
+    profiles: [seed]
+    command: ['node', '--enable-source-maps', 'dist/db.js', 'seed']
+    environment:
+      <<: *app-environment
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: darkstore
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: darkstore
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      <<: *healthy
+      test: ['CMD-SHELL', 'pg_isready -U darkstore -d darkstore -h 127.0.0.1']
+    logging: *logging
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    # Queued events are work, not cache: written to disk before Redis answers, never evicted.
+    command:
+      - redis-server
+      - --appendonly
+      - 'yes'
+      - --appendfsync
+      - always
+      - --maxmemory-policy
+      - noeviction
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      <<: *healthy
+      test: ['CMD', 'redis-cli', 'ping']
+    logging: *logging
+
+volumes:
+  postgres-data:
+  redis-data:
+  caddy-data:
+  caddy-config:
