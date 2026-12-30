@@ -34,7 +34,15 @@ async function runAsAdmin(sql: string): Promise<void> {
 }
 
 const uniqueName = (prefix: string) => `${prefix}_${randomBytes(6).toString('hex')}`;
-const dropDatabase = (name: string) => runAsAdmin(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+
+/**
+ * Postgres gives connections that are still closing five seconds to finish. Forcing it right
+ * away would cut them off, and the error that causes would fail a run whose tests all passed.
+ */
+async function dropDatabase(name: string): Promise<void> {
+  const drop = `DROP DATABASE IF EXISTS "${name}"`;
+  await runAsAdmin(drop).catch(() => runAsAdmin(`${drop} WITH (FORCE)`));
+}
 
 /** Vitest global setup. */
 export default async function setup(project: TestProject) {
