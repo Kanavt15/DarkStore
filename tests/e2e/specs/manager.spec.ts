@@ -99,14 +99,21 @@ test('an order that does not exist gets a clear answer', async ({ page }) => {
 });
 
 test('a failed load can be retried', async ({ page }) => {
-  await page.route('**/api/manager/overview', (route) =>
-    route.fulfill({ status: 503, body: 'unavailable' }),
-  );
+  // Down until the button is pressed. Live updates also load the page again, and would
+  // otherwise take the button away first.
+  await page.route('**/api/manager/overview', async (route) => {
+    const isPressed = await page.evaluate(() => 'pressed' in document.documentElement.dataset);
+    await (isPressed ? route.continue() : route.fulfill({ status: 503, body: 'unavailable' }));
+  });
   await signIn(page, 'Manager');
   const retry = page.getByRole('button', { name: 'Try again' });
   await expect(retry).toBeVisible({ timeout: 15_000 });
-
-  await page.unroute('**/api/manager/overview');
+  await page.evaluate(() =>
+    document.addEventListener('click', () => (document.documentElement.dataset.pressed = ''), {
+      capture: true,
+      once: true,
+    }),
+  );
   await retry.click();
   await expect(page.getByRole('heading', { name: 'Running low' })).toBeVisible();
 });

@@ -136,9 +136,11 @@ describe('the simulated customers', () => {
     expect(await sendShoppers(deps, await lastMoment())).toBe(PLANNED / 2);
     expect(await sendShoppers(deps, await lastMoment())).toBe(0);
     expect(await tally()).toEqual({ PAID: PLANNED });
-    // They are gone once it is over, even if some orders never got in.
+    // They are gone once it is over, even if some orders never got in. The database
+    // keeps the end in microseconds, so the first whole millisecond after it is the next one.
     await api.db.update(rushHours).set({ sentOrders: 0 });
-    expect(await sendShoppers(deps, endsAt.getTime())).toBe(0);
+    expect(await sendShoppers(deps, endsAt.getTime() + 1)).toBe(0);
+    expect((await theRush()).sentOrders).toBe(0);
   });
 
   it('are not doubled when two workers send them in together', async () => {
