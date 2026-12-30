@@ -8,9 +8,9 @@ import {
 import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
 
 /*
- * All changes to stock made by orders go through here. Each function locks its
- * inventory rows in product order, so two orders can never hold rows the other
- * is waiting for. Callers must already hold the order's row lock.
+ * All changes to stock go through here. Each function locks its inventory rows in
+ * product order, so two transactions can never hold rows the other is waiting for.
+ * Callers that act for an order must already hold its row lock.
  */
 
 interface OrderRef {
@@ -224,4 +224,46 @@ export async function returnToShelf(tx: Transaction, order: OrderRef): Promise<v
       orderId: order.id,
     })),
   );
+}
+
+/** Adds units that arrived. False if the store does not stock one of the products. */
+export async function addDelivery(
+  tx: Transaction,
+  delivery: { id: string; storeId: string; managerId: string },
+  items: { productId: string; qty: number }[],
+): Promise<boolean> {
+  const { id: restockId, storeId, managerId: actorId } = delivery;
+  const productIds = items.map((item) => item.productId);
+  const stored = and(eq(inventory.storeId, storeId), inArray(inventory.productId, productIds));
+  const found = await tx
+    .select({ productId: inventory.productId })
+    .from(inventory)
+    .where(stored)
+    .orderBy(asc(inventory.productId))
+    .for('update');
+  if (found.length < items.length) return false;
+
+  await tx.insert(stockMovements).values(
+    items.map(({ productId, qty }) => ({
+      storeId,
+      productId,
+      deltaOnHand: qty,
+      deltaReserved: 0,
+      reason: 'RESTOCK' as const,
+      restockId,
+      actorId,
+    })),
+  );
+  await tx
+    .update(inventory)
+    .set({ onHand: sql`${inventory.onHand} + ${stockMovements.deltaOnHand}` })
+    .from(stockMovements)
+    .where(
+      and(
+        eq(stockMovements.restockId, restockId),
+        eq(stockMovements.productId, inventory.productId),
+        stored,
+      ),
+    );
+  return true;
 }

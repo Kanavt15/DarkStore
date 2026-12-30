@@ -1,6 +1,7 @@
 import type { ApiErrorBody } from '@darkstore/contracts';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { z, ZodError } from 'zod';
+import type { Metrics } from './metrics';
 
 /** An error whose message is safe to show to the caller. */
 export class HttpError extends Error {
@@ -43,18 +44,21 @@ function toHttpError(error: unknown): HttpError | undefined {
   return undefined;
 }
 
-export const errorHandler: ErrorRequestHandler = (error, req, res, next) => {
-  if (res.headersSent) {
-    next(error);
-    return;
-  }
-  const known = toHttpError(error);
-  if (!known) req.log.error({ err: error as unknown }, 'Unhandled error');
+export const errorHandler =
+  (metrics: Metrics): ErrorRequestHandler =>
+  (error, req, res, next) => {
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
+    const known = toHttpError(error);
+    if (!known) req.log.error({ err: error as unknown }, 'Unhandled error');
 
-  if (known instanceof RateLimitedError) res.set('Retry-After', String(known.retryAfterSeconds));
+    if (known instanceof RateLimitedError) res.set('Retry-After', String(known.retryAfterSeconds));
 
-  const { status, code, message, details } =
-    known ?? new HttpError(500, 'INTERNAL_ERROR', 'Something went wrong on our side');
-  const body: ApiErrorBody = { error: { code, message, details }, requestId: req.id as string };
-  res.status(status).json(body);
-};
+    const { status, code, message, details } =
+      known ?? new HttpError(500, 'INTERNAL_ERROR', 'Something went wrong on our side');
+    metrics.errors.inc({ code });
+    const body: ApiErrorBody = { error: { code, message, details }, requestId: req.id as string };
+    res.status(status).json(body);
+  };

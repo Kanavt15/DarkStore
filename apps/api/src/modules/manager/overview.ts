@@ -9,6 +9,7 @@ import { and, asc, count, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { HttpError } from '../../platform/errors';
 import { loadTrips, type Trip } from '../picking/trips';
+import { currentRushHour } from '../rush-hour/rush-hour';
 import { listLowStock } from './stock';
 
 export const BOARD_LIMIT = 200;
@@ -33,6 +34,7 @@ async function listBoard(db: Database, storeId: string): Promise<BoardOrder[]> {
       lineCount: count(),
       checkedCount: count(orderItems.resolvedAt),
       pickerName: users.name,
+      isSimulated: orders.isSimulated,
     })
     .from(orders)
     .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
@@ -96,11 +98,12 @@ const describeTrip = ({ id, pickerName, orders, items, walk }: Trip) => ({
 /** Everything on the manager's main screen, in one answer. */
 export async function describeStore(db: Database, storeId: string): Promise<ManagerOverview> {
   const active = and(eq(pickBatches.storeId, storeId), eq(pickBatches.status, 'ACTIVE'));
-  const [store, board, orderCounts, trips, lowStock, walking] = await Promise.all([
+  const [store, board, orderCounts, trips, rushHour, lowStock, walking] = await Promise.all([
     requireStore(db, storeId),
     listBoard(db, storeId),
     countBoard(db, storeId),
     loadTrips(db, active),
+    currentRushHour(db, storeId),
     listLowStock(db, storeId),
     measureWalking(db, storeId),
   ]);
@@ -110,6 +113,7 @@ export async function describeStore(db: Database, storeId: string): Promise<Mana
     orderCounts,
     // The last order can be packed between two of the queries.
     trips: trips.filter((trip) => trip.items.length > 0).map(describeTrip),
+    rushHour,
     lowStock,
     walking,
   };

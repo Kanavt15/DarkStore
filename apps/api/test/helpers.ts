@@ -7,6 +7,7 @@ import { inject } from 'vitest';
 import { createApp } from '../src/app';
 import { setUpPayments, type PaymentSetup } from '../src/modules/payments/setup';
 import { loadConfig, type Config } from '../src/platform/config';
+import { createMetrics } from '../src/platform/metrics';
 import { connectRedis } from '../src/platform/redis';
 import { deleteKeys } from './delete-keys';
 
@@ -40,12 +41,14 @@ export async function startTestApp(
     redis.once('error', reject);
   });
 
+  const metrics = createMetrics('api');
   const payments = (options.payments ?? setUpPayments)(config);
   const { app, routes, accessTokens } = createApp({
     config,
     db: database.db,
     redis,
     logger,
+    metrics,
     payments,
   });
 
@@ -56,6 +59,7 @@ export async function startTestApp(
     config,
     redis,
     logger,
+    metrics,
     payments,
     db: database.db,
     databaseUrl: database.url,

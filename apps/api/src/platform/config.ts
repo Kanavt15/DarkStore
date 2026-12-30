@@ -2,6 +2,10 @@ import { z } from 'zod';
 
 const seconds = (fallback: number) => z.coerce.number().int().positive().default(fallback);
 
+/** Zero picks any free port, for tests. */
+const metricsPort = (fallback: number) =>
+  z.coerce.number().int().min(0).max(65_535).default(fallback);
+
 /** An unset variable and an empty one in .env mean the same thing. */
 const optionalText = z
   .string()
@@ -12,6 +16,9 @@ const configSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     API_PORT: z.coerce.number().int().min(1).max(65_535).default(4000),
+    /** For metrics, away from the public port. The two processes run side by side. */
+    API_METRICS_PORT: metricsPort(4001),
+    WORKER_METRICS_PORT: metricsPort(4002),
     LOG_LEVEL: z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),
@@ -39,6 +46,8 @@ const configSchema = z
     RAZORPAY_KEY_ID: optionalText,
     RAZORPAY_KEY_SECRET: optionalText,
     RAZORPAY_WEBHOOK_SECRET: optionalText,
+    /** The forecasting service. Without it, forecasts are a moving average. */
+    STOCKSENSE_URL: optionalText.pipe(z.url().optional()),
   })
   .superRefine((config, context) => {
     const { RAZORPAY_KEY_ID: keyId } = config;

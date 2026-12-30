@@ -1,12 +1,9 @@
-import type { Cell, Walk } from '@darkstore/contracts';
-
-/** An ordinary walking pace. A cell is a metre. */
-const CELLS_PER_SECOND = 1.4;
+import { WALKING_CELLS_PER_SECOND, type Cell, type Walk } from '@darkstore/contracts';
 
 /** How many cells of the path are behind the picker. They wait at the next shelf. */
 function progress({ since, nextStop }: Walk, now: number): number {
   const seconds = (now - new Date(since).getTime()) / 1000;
-  return Math.min(nextStop, Math.max(0, seconds * CELLS_PER_SECOND));
+  return Math.min(nextStop, Math.max(0, seconds * WALKING_CELLS_PER_SECOND));
 }
 
 export const isWalking = (walk: Walk, now: number): boolean => progress(walk, now) < walk.nextStop;

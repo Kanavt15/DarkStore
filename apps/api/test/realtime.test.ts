@@ -49,10 +49,10 @@ beforeAll(async () => {
   const { REDIS_URL: redisUrl, REDIS_PREFIX: prefix } = api.config;
   const publisher = connectRedis(redisUrl, api.logger);
   announce = createAnnouncer(publisher, prefix);
-  const options = { redisUrl, prefix, logger: api.logger };
+  const options = { redisUrl, prefix, logger: api.logger, metrics: api.metrics };
   const queue = openEventQueue(options);
   const worker = startEventWorker({ ...options, consumers: [realtimeConsumer(announce)] });
-  const relay = startSweep(api.logger, {
+  const relay = startSweep(api, {
     name: 'relay',
     everyMs: 25,
     run: () => relayOutbox(api.db, queue),

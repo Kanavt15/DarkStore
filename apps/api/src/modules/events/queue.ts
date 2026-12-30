@@ -1,5 +1,6 @@
 import { Queue, Worker } from 'bullmq';
 import type { Logger } from 'pino';
+import type { Metrics } from '../../platform/metrics';
 import { connectPatientRedis, connectRedis } from '../../platform/redis';
 import { storeEventSchema, type EventQueue, type StoreEvent } from './outbox';
 
@@ -67,8 +68,10 @@ export type Consumer = (event: StoreEvent) => Promise<void>;
  * Hands every event to every consumer. If one fails, the event is retried for all
  * of them, but a failing consumer never keeps the others from seeing it.
  */
-export function startEventWorker(options: QueueOptions & { consumers: Consumer[] }) {
-  const { redisUrl, prefix, logger, consumers } = options;
+export function startEventWorker(
+  options: QueueOptions & { metrics: Metrics; consumers: Consumer[] },
+) {
+  const { redisUrl, prefix, logger, metrics, consumers } = options;
   const redis = connectPatientRedis(redisUrl, logger);
   const worker = new Worker(
     QUEUE_NAME,
@@ -99,7 +102,9 @@ export function startEventWorker(options: QueueOptions & { consumers: Consumer[]
     },
   );
   worker.on('error', (error) => logger.warn({ err: error }, 'Event worker problem'));
+  worker.on('completed', (job) => metrics.events.inc({ type: job.name, result: 'done' }));
   worker.on('failed', (job, error) => {
+    metrics.events.inc({ type: job?.name ?? 'unknown', result: 'failed' });
     const isFinal = job !== undefined && job.attemptsMade >= (job.opts.attempts ?? 1);
     logger[isFinal ? 'error' : 'warn'](
       { err: error, eventId: job?.id, attempt: job?.attemptsMade },

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createDatabase, users } from '@darkstore/db';
 import { migrateDatabase } from '@darkstore/db/migrate';
 import { seedDatabase } from '@darkstore/db/seed';
+import { seedDemandHistory } from '@darkstore/db/seed/demand';
 import { eq } from 'drizzle-orm';
 import pg from 'pg';
 import { API_PORT, WEB_PORT } from './ports.mjs';
@@ -29,6 +30,7 @@ process.env.DATABASE_URL = url.toString();
 await migrateDatabase(url.toString());
 const { db, pool } = createDatabase(url.toString());
 await seedDatabase(db, { demoPassword: 'e2e-password' });
+await seedDemandHistory(db);
 // Tests run side by side, so each needs people of its own.
 const [demo] = await db.select().from(users).where(eq(users.email, 'picker@darkstore.test'));
 const { passwordHash, storeId } = demo!;
@@ -51,6 +53,8 @@ await pool.end();
 await deleteKeys(process.env.REDIS_URL!, REDIS_PREFIX);
 
 process.env.API_PORT = String(API_PORT);
+process.env.API_METRICS_PORT = '0';
+process.env.WORKER_METRICS_PORT = '0';
 process.env.WEB_ORIGINS = `http://localhost:${WEB_PORT}`;
 process.env.LOG_LEVEL = 'warn';
 process.env.REDIS_PREFIX = REDIS_PREFIX;

@@ -3,7 +3,7 @@ import { walkSchema } from './picking';
 import { ORDER_STATUSES } from './statuses';
 import { storeLayoutSchema } from './store-layout';
 
-const storeRef = z.object({ id: z.uuid(), name: z.string() });
+export const storeRef = z.object({ id: z.uuid(), name: z.string() });
 
 /** What orders go through between being paid and arriving, in this order. */
 export const BOARD_STATUSES = ['PAID', 'PICKING', 'PACKED', 'OUT_FOR_DELIVERY'] as const;
@@ -20,10 +20,12 @@ const boardOrderSchema = z.object({
   checkedCount: z.int(),
   /** Who is picking it, or did. */
   pickerName: z.string().nullable(),
+  /** Placed by a rush hour demo and not by a person. */
+  isSimulated: z.boolean(),
 });
 export type BoardOrder = z.infer<typeof boardOrderSchema>;
 
-const stockLevelSchema = z.object({
+export const stockLevelSchema = z.object({
   productId: z.uuid(),
   name: z.string(),
   unit: z.string(),
@@ -50,6 +52,14 @@ const activeTripSchema = z.object({
 });
 export type ActiveTrip = z.infer<typeof activeTripSchema>;
 
+/** A demo that sends in simulated orders until it ends. */
+const rushHourSchema = z.object({
+  endsAt: z.iso.datetime(),
+  sentOrders: z.int(),
+  plannedOrders: z.int(),
+});
+export type RushHour = z.infer<typeof rushHourSchema>;
+
 /** Everything on the manager's main screen. */
 export const managerOverviewSchema = z.object({
   store: storeRef,
@@ -57,6 +67,8 @@ export const managerOverviewSchema = z.object({
   orders: z.array(boardOrderSchema),
   orderCounts: z.record(boardStatusSchema, z.int()),
   trips: z.array(activeTripSchema),
+  /** Null unless one is running. */
+  rushHour: rushHourSchema.nullable(),
   lowStock: z.array(stockLevelSchema),
   /** Trips finished in the last 24 hours, with planned distances in metres. */
   walking: z.object({

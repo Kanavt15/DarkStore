@@ -216,6 +216,7 @@ it('never shows a manager anything of another store', async () => {
     orders: [],
     orderCounts: { PAID: 0, PICKING: 0, PACKED: 0, OUT_FOR_DELIVERY: 0 },
     trips: [],
+    rushHour: null,
     lowStock: [],
     walking: { tripCount: 0, distance: 0, cartOrderDistance: 0, unbatchedDistance: 0 },
   });

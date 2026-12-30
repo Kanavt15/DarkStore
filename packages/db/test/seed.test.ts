@@ -3,6 +3,7 @@ import { count, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import {
   categories,
+  hourlyDemand,
   inventory,
   products,
   shelves,
@@ -11,6 +12,7 @@ import {
   users,
 } from '../src/index';
 import { verifyPassword } from '../src/passwords';
+import { seedDemandHistory } from '../src/seed/demand';
 import { seedDatabase } from '../src/seed/index';
 import { planShelves, storeLayout } from '../src/seed/layout';
 import { createTestDatabase, type TestDatabase } from '../src/testing';
@@ -106,5 +108,36 @@ describe('seed', () => {
     const [user] = await database.db.select().from(users).limit(1);
     expect(await verifyPassword(user!.passwordHash, 'second-password')).toBe(true);
     expect(await verifyPassword(user!.passwordHash, 'first-password')).toBe(false);
+  });
+});
+
+describe('demo sales history', () => {
+  const now = new Date('2026-12-30T10:20:00Z');
+  const history = () =>
+    database.db.select().from(hourlyDemand).orderBy(hourlyDemand.hour, hourlyDemand.productId);
+
+  it('covers the two weeks before the current hour and is marked as made up', async () => {
+    const { rows, units } = await seedDemandHistory(database.db, { now });
+    const saved = await history();
+    expect(saved).toHaveLength(rows);
+    expect(saved.reduce((total, row) => total + row.units, 0)).toBe(units);
+    expect(saved.every((row) => row.source === 'SEED')).toBe(true);
+    expect(saved[0]!.hour.getTime()).toBeGreaterThanOrEqual(Date.parse('2026-12-16T10:00:00Z'));
+    expect(saved.at(-1)!.hour).toEqual(new Date('2026-12-30T09:00:00Z'));
+    // A small store: a few units a day of most products.
+    const perProductAndDay = units / 200 / 14;
+    expect(perProductAndDay).toBeGreaterThan(5);
+    expect(perProductAndDay).toBeLessThan(15);
+  });
+
+  it('only adds the missing hours when it runs again', async () => {
+    const before = await history();
+    await seedDemandHistory(database.db, { now: new Date('2026-12-30T12:00:00Z') });
+    const after = await history();
+    expect(after.slice(0, before.length)).toEqual(before);
+    const added = after.slice(before.length).map((row) => row.hour.toISOString());
+    expect(new Set(added)).toEqual(
+      new Set(['2026-12-30T10:00:00.000Z', '2026-12-30T11:00:00.000Z']),
+    );
   });
 });

@@ -12,6 +12,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { createdAt, id } from './columns';
+import { restocks } from './restocks';
 import { shelves, stores } from './store';
 import { users } from './users';
 
@@ -98,6 +99,8 @@ export const stockMovements = pgTable(
     reason: stockMovementReason('reason').notNull(),
     /** Not a foreign key, so the ledger never blocks changes to orders. */
     orderId: uuid('order_id'),
+    /** The delivery that brought the units, for the reason RESTOCK. */
+    restockId: uuid('restock_id').references(() => restocks.id),
     actorId: uuid('actor_id').references(() => users.id),
     createdAt: createdAt(),
   },
@@ -105,5 +108,9 @@ export const stockMovements = pgTable(
     index('stock_movements_product_idx').on(t.storeId, t.productId, t.id),
     index('stock_movements_order_idx').on(t.orderId),
     check('stock_movements_not_empty', sql`${t.deltaOnHand} <> 0 OR ${t.deltaReserved} <> 0`),
+    check(
+      'stock_movements_restock_has_delivery',
+      sql`(${t.reason} = 'RESTOCK') = (${t.restockId} IS NOT NULL)`,
+    ),
   ],
 );

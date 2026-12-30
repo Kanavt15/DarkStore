@@ -32,7 +32,7 @@ afterAll(async () => {
 /** Every test gets a queue of its own. */
 function queueOptions() {
   const prefix = `${api.config.REDIS_PREFIX}:${crypto.randomUUID()}`;
-  return { redisUrl: api.config.REDIS_URL, prefix, logger: api.logger };
+  return { redisUrl: api.config.REDIS_URL, prefix, logger: api.logger, metrics: api.metrics };
 }
 async function openQueue(options = queueOptions()) {
   const queue = openEventQueue(options);

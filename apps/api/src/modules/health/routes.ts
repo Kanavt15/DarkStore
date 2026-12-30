@@ -9,6 +9,9 @@ const status = (check: Promise<unknown>): Promise<'up' | 'down'> =>
     () => 'down',
   );
 
+export const isPostgresUp = async (db: Database): Promise<boolean> =>
+  (await status(db.execute(sql`select 1`))) === 'up';
+
 export function healthRoutes({ db, redis }: { db: Database; redis: Redis }): Route[] {
   return [
     {
@@ -24,12 +27,14 @@ export function healthRoutes({ db, redis }: { db: Database; redis: Redis }): Rou
       path: '/health/ready',
       access: 'public',
       handler: async (_req, res) => {
-        const [postgres, redisStatus] = await Promise.all([
-          status(db.execute(sql`select 1`)),
+        const [hasPostgres, redisStatus] = await Promise.all([
+          isPostgresUp(db),
           status(redis.ping()),
         ]);
         // Redis is reported but not required: requests are still served without it.
-        res.status(postgres === 'up' ? 200 : 503).json({ postgres, redis: redisStatus });
+        res
+          .status(hasPostgres ? 200 : 503)
+          .json({ postgres: hasPostgres ? 'up' : 'down', redis: redisStatus });
       },
     },
   ];

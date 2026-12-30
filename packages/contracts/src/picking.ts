@@ -41,6 +41,9 @@ export const walkSchema = z.object({
 });
 export type Walk = z.infer<typeof walkSchema>;
 
+/** An ordinary walking pace, for everything that simulates walking. A cell is a metre. */
+export const WALKING_CELLS_PER_SECOND = 1.4;
+
 const pickTripSchema = z.object({
   id: z.uuid(),
   /** Orders still being picked. */

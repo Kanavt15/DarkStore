@@ -48,6 +48,7 @@ describe('killing the worker', () => {
         ...process.env,
         NODE_ENV: 'test',
         LOG_LEVEL: 'error',
+        WORKER_METRICS_PORT: '0',
         DATABASE_URL: api.databaseUrl,
         REDIS_PREFIX: api.config.REDIS_PREFIX,
         WEB_ORIGINS: api.config.WEB_ORIGINS.join(),

@@ -43,6 +43,8 @@ export async function placeOrder(
     request: CheckoutRequest;
     provider: PaymentProvider['name'];
     reservationTtlSeconds: number;
+    /** For orders of the rush hour demo, which must not count as demand. */
+    isSimulated?: boolean;
   },
 ): Promise<{ orderId: string; isReplay: boolean }> {
   const { customerId, idempotencyKey, request } = input;
@@ -111,6 +113,7 @@ export async function placeOrder(
         customerId,
         storeId: await customerStoreId(tx),
         deliveryAddress: request.address,
+        isSimulated: input.isSimulated,
         reservationExpiresAt: new Date(Date.now() + input.reservationTtlSeconds * 1000),
       },
       { type: 'CUSTOMER', id: customerId },

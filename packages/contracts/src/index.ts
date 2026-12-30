@@ -7,5 +7,6 @@ export * from './orders';
 export * from './overview';
 export * from './picking';
 export * from './realtime';
+export * from './restock';
 export * from './statuses';
 export * from './store-layout';

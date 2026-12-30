@@ -11,6 +11,7 @@ export function createDatabase(url: string, options: { maxConnections?: number }
   return { db: drizzle(pool, { schema }), pool };
 }
 
+export type DatabasePool = ReturnType<typeof createDatabase>['pool'];
 export type Database = ReturnType<typeof createDatabase>['db'];
 export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 /** For helpers that work both inside and outside a transaction. */

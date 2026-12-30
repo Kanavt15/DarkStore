@@ -1,6 +1,7 @@
 import { createDatabase } from './client';
 import { loadRootEnv, requireEnv } from './env';
 import { migrateDatabase } from './migrate';
+import { seedDemandHistory } from './seed/demand';
 import { seedDatabase } from './seed/index';
 
 loadRootEnv();
@@ -18,6 +19,8 @@ if (command === 'migrate') {
       `Seeded "${result.storeName}": ${result.shelves} shelves, ${result.products} products, ` +
         `${result.users.length} demo users (${result.users.join(', ')}).`,
     );
+    const history = await seedDemandHistory(db);
+    console.log(`Demo sales history: ${history.units} made-up units over the last two weeks.`);
     console.log('Sign in with the DEMO_PASSWORD from .env.');
   } finally {
     await pool.end();

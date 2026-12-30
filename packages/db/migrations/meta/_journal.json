@@ -36,6 +36,13 @@
       "when": 1798577178273,
       "tag": "0004_cart_position",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798612273894,
+      "tag": "0005_restocks_and_rush_hours",
+      "breakpoints": true
     }
   ]
 }

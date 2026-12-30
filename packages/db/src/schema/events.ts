@@ -63,6 +63,7 @@ export const hourlyDemand = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.storeId, t.productId, t.hour, t.source] }),
+    index('hourly_demand_store_hour_idx').on(t.storeId, t.hour),
     check('hourly_demand_units_not_negative', sql`${t.units} >= 0`),
   ],
 );
