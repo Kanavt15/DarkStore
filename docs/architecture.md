@@ -2,7 +2,8 @@
 
 DarkStore OS runs a single 10-minute grocery store: customers order, pickers collect
 the items, and a manager watches the floor. This document is the design the code
-follows. [What exists today](../README.md#status) is listed in the README.
+follows. The [README](../README.md) says what the platform does, how fast it is, and what is
+missing. [Deployment](deployment.md) has its own guide.
 
 ## Processes
 
@@ -20,7 +21,8 @@ follows. [What exists today](../README.md#status) is listed in the README.
                               ▲                   ▲
                               └── worker process ─┘
                     outbox relay · event consumers · sweeps
-                    (expiry, delivery simulation, refund retry)
+                    (expiry, delivery simulation, refund retry,
+                    rush hour, tidying up)
 
  Payments: PaymentProvider → Mock | Razorpay test mode
  Forecast: ForecastProvider → StockSense, falls back to MovingAverage
@@ -152,6 +154,89 @@ are left, the picker is told so.
   same information is on a flat plan, which people can choose and which replaces the 3D map
   if WebGL is missing, its code cannot be loaded, or the graphics context is lost.
 
+## Forecasts and restocking
+
+The `demand` consumer adds every paid unit to `hourly_demand`. From the last 14 days of it, a
+`ForecastProvider` predicts the units each product sells in each of the next 24 hours:
+
+- **`MovingAverage`** expects each hour to be like the same hour of the earlier days, on
+  average. Groceries sell in daily waves, and an average over all hours would miss the peaks.
+- **`StockSense`** asks a separate service. It is used when `STOCKSENSE_URL` is set.
+
+If the service is down, slow (3 seconds), or answers with anything incomplete, the moving
+average answers instead, and the page says which of the two it shows. The service is then left
+alone for a minute. Good answers are kept for five minutes or until the hour ends.
+
+The suggested quantity covers the expected sales and leaves the product just above its alert
+level. The plan also says when each shelf will be empty, and lists the earliest first.
+
+A delivery carries an ID chosen by the manager's browser, which is a primary key in the
+database. If the reply is lost and the manager presses the button again, nothing is added
+twice. Each unit goes through the stock ledger like every other change.
+
+### The StockSense contract
+
+```
+POST {STOCKSENSE_URL}/forecast
+{
+  "from": "2026-12-16T10:00:00.000Z",   the hour of the first number below
+  "hours": 24,                          how many hours to predict
+  "products": [{ "productId": "…", "units": [0, 2, 1, …] }]
+}
+
+200 OK
+{ "products": [{ "productId": "…", "units": [0.4, 1.9, …] }] }
+```
+
+The history is part of the request, so the service needs no access to this database. Its
+last number is for the most recent hour that is over, and the prediction starts with the hour
+after that. The answer needs exactly `hours` numbers, none below zero, for every product that
+was sent. Products that never sold are not sent.
+
+The service does not exist yet. The client is tested against a small stand-in server.
+
+## Rush hour
+
+A manager can start a two-minute demo in which 12 simulated customers place 40 orders and
+four simulated pickers collect them. They use the same functions as real requests for carts,
+checkout, payment, picking and packing, so locks, stock and events all behave as they
+otherwise would. Only HTTP and sign-in are left out.
+
+- The worker runs it from rows in the database, so a restart continues where it stopped.
+- Each order is counted before it is placed. A crash in between costs the demo one order and
+  never doubles one.
+- It always pays with the mock provider, even when Razorpay is configured.
+- Simulated orders are marked on the board and left out of `hourly_demand`. Their pickers take
+  only simulated orders, and nobody can sign in as a simulated person.
+- It takes real units from the demo store's shelves. The restock page is the way to refill.
+
+## Watching it run
+
+Each process serves `/metrics` for Prometheus and `/ready` on a port of its own, 4001 for the
+API and 4002 for the worker. Those ports are never published, so they need no password.
+
+| Metric                          | What it answers                                              |
+| ------------------------------- | ------------------------------------------------------------ |
+| `http_request_duration_seconds` | How many requests, how fast, by route pattern and status     |
+| `http_errors_total`             | Why requests were refused: `OUT_OF_STOCK`, `RATE_LIMITED`, … |
+| `outbox_waiting_events`         | Is the relay keeping up?                                     |
+| `outbox_oldest_event_seconds`   | How far behind are screens and forecasts?                    |
+| `events_handled_total`          | How many events were handled, and how many failed            |
+| `sweep_duration_seconds`        | Does each background sweep still run, how long, any failures |
+| `postgres_connections`          | Busy, idle, and requests waiting for a connection            |
+| `socket_connections`            | Open live connections                                        |
+
+Node's own figures (memory, event loop delay, garbage collection) are there as well.
+
+Logs are JSON, one line for each request, with a request ID that is also sent back in the
+`X-Request-Id` header and in the body of every error. `/health/live` says that the API is up.
+`/health/ready` also asks Postgres and answers 503 without it. It reports whether Redis is
+there but does not insist, because customers can still order without it.
+
+Once an hour the worker deletes rows that only guard against repeats, long after a repeat
+could still come: sent events after 7 days, idempotency keys after 7, handled event IDs after
+30, and expired refresh tokens after one. Orders, stock movements and payments are kept.
+
 ## Order state machine
 
 ```
@@ -209,11 +294,12 @@ paise and times are `timestamptz`.
 | Area           | Tables                                                                |
 | -------------- | --------------------------------------------------------------------- |
 | Store, people  | `stores`, `shelves`, `users`, `refresh_tokens`                        |
-| Catalog, stock | `categories`, `products`, `inventory`, `stock_movements`              |
+| Catalog, stock | `categories`, `products`, `inventory`, `stock_movements`, `restocks`  |
 | Orders         | `cart_items`, `orders`, `order_items`, `reservations`, `order_events` |
 | Payments       | `idempotency_keys`, `payments`, `refunds`, `webhook_events`           |
 | Picking        | `pick_batches`                                                        |
 | Events, demand | `outbox`, `processed_events`, `hourly_demand`                         |
+| Demo           | `rush_hours`                                                          |
 
 - Sellable stock is `on_hand - reserved`. Check constraints keep both non-negative and
   `reserved` within `on_hand`, as a backstop if application code is ever wrong.
