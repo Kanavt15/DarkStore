@@ -6,7 +6,14 @@
 	# WebSockets included: they are ordinary requests to /api/socket until they are upgraded.
 	@api path /api/* /health/*
 	handle @api {
-		reverse_proxy api:4000
+		reverse_proxy {
+			# Finds every API container, however many there are.
+			dynamic a api 4000 {
+				refresh 2s
+			}
+			# Requests wait for an API that is just restarting.
+			lb_try_duration 15s
+		}
 	}
 	handle {
 		reverse_proxy web:3000

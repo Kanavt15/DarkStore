@@ -50,4 +50,9 @@ export default tseslint.config(
     files: ['**/*.{js,mjs}'],
     languageOptions: { globals: globals.node },
   },
+  {
+    // Run by k6, which has an engine of its own.
+    files: ['tests/load/*.js'],
+    languageOptions: { globals: { __ENV: 'readonly' } },
+  },
 );

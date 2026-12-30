@@ -20,6 +20,9 @@ metrics.watchPool(pool);
 
 const { app, accessTokens } = createApp({ config, db, redis, logger, metrics });
 const server = createServer(app);
+// Proxies keep idle connections for up to two minutes. Closing one sooner than they do could
+// cut off a request that is already on its way.
+server.keepAliveTimeout = 130_000;
 const sockets = startSocketServer(server, { config, redis, accessTokens, logger });
 metrics.watch('socket_connections', 'Open live connections', () => sockets.io.engine.clientsCount);
 const internal = startInternalServer({

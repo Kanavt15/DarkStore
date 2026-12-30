@@ -1,0 +1,12 @@
+# Added to compose.prod.yml by run.mjs. Nothing is published, so this can run next to anything.
+services:
+  caddy:
+    ports: !reset []
+
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [load]
+    # Shares Caddy's network, so https://localhost is the store and no other machine is involved.
+    network_mode: service:caddy
+    volumes:
+      - ./tests/load:/load:ro

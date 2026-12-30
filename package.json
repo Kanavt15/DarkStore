@@ -19,6 +19,7 @@
     "format:check": "prettier --check . --cache",
     "test": "pnpm -r --parallel --reporter-hide-prefix test",
     "test:e2e": "pnpm --filter @darkstore/e2e test:e2e",
+    "test:load": "node tests/load/run.mjs",
     "check": "node scripts/check.mjs",
     "infra:up": "docker compose up -d --wait",
     "infra:down": "docker compose down",

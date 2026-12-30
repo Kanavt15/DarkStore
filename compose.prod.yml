@@ -65,7 +65,9 @@ services:
   api:
     <<: *app
     build: { context: ., target: api }
-    pull_policy: build
+    pull_policy: missing
+    # A setting and not `--scale`, which the next `up` or `run` would silently undo.
+    scale: ${API_CONTAINERS:-1}
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
