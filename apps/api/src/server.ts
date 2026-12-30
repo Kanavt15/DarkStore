@@ -5,6 +5,7 @@ import { isPostgresUp } from './modules/health/routes';
 import { startSocketServer } from './modules/realtime/socket-server';
 import { loadConfig } from './platform/config';
 import { startInternalServer } from './platform/internal-server';
+import { letGoOfConnections } from './platform/let-go';
 import { createLogger } from './platform/logger';
 import { createMetrics } from './platform/metrics';
 import { connectRedis } from './platform/redis';
@@ -36,9 +37,9 @@ server.listen(config.API_PORT, () => logger.info({ port: config.API_PORT }, 'API
 function shutDown(signal: string) {
   logger.info({ signal }, 'Shutting down');
   internal.close();
-  // Closes the sockets first, then waits for requests that are still running.
-  void sockets
-    .close()
+  void letGoOfConnections(server)
+    // Closes the sockets first, then waits for requests that are still running.
+    .then(() => sockets.close())
     .then(() => {
       redis.disconnect();
       return pool.end();
