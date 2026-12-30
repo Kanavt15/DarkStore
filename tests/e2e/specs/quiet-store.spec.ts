@@ -94,7 +94,10 @@ test('small orders are picked in one walk while the manager watches', async ({
   // The bag is in their hands, so they are asked to empty it.
   await picker.getByRole('button', { name: 'All back on the shelves, bag 1' }).click();
   await expect(picker.getByText('Bag 1 was cancelled.')).toHaveCount(0);
-  await expect(picker.getByRole('heading', { level: 1, name: '2 orders, 2 bags' })).toBeFocused();
+  // One order is left, and its bag keeps the number that is on it.
+  await expect(
+    picker.getByRole('heading', { level: 1, name: `Order ${second}, bag 2` }),
+  ).toBeFocused();
   for (const done of ['1 of 2 done', '2 of 2 done']) {
     await picker.getByRole('button', { name: 'Got it' }).click();
     await expect(picker.getByText(done)).toBeVisible();

@@ -24,6 +24,13 @@ import { usePackOrder, useResolveItem } from './use-work';
 const BagContext = createContext<(orderId: string) => number | undefined>(() => undefined);
 const useBag = (orderId: string) => useContext(BagContext)(orderId);
 
+/** The orders still to be packed. */
+function titleOf({ orders, bagCount }: PickTrip): string {
+  if (orders.length > 1) return `${orders.length} orders, ${orders.length} bags`;
+  const { id, bag } = orders[0]!;
+  return `Order ${shortId(id)}${bagCount > 1 ? `, bag ${bag}` : ''}`;
+}
+
 export function Trip({
   trip,
   calledOff,
@@ -54,7 +61,7 @@ export function Trip({
       <div className="max-lg:pb-48">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6">
           <h1 ref={heading} tabIndex={-1} className="text-2xl font-extrabold outline-none">
-            {isBatch ? `${bagCount} orders, ${bagCount} bags` : `Order ${shortId(orders[0]!.id)}`}
+            {titleOf(trip)}
           </h1>
           <p className={`text-lg font-bold ${due.isLate ? 'text-fault' : ''}`}>{due.text}</p>
         </div>
