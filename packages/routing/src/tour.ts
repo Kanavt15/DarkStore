@@ -1,25 +1,26 @@
 /**
- * Round trips over numbered stops. Stop 0 is where the trip starts and ends, and is
- * left out of tours. `distances[a][b]` must equal `distances[b][a]`.
+ * Tours over numbered stops. Every tour starts at stop 0. It ends there too, unless another
+ * stop is given as its `end`. Both are left out of the tour itself. `distances[a][b]` must
+ * equal `distances[b][a]`.
  */
 export type Distances = readonly (readonly number[])[];
 export type Tour = readonly number[];
 
 const between = (distances: Distances, a: number, b: number) => distances[a]![b]!;
 
-export function tourLength(distances: Distances, tour: Tour): number {
+export function tourLength(distances: Distances, tour: Tour, end = 0): number {
   let total = 0;
   let at = 0;
   for (const stop of tour) {
     total += between(distances, at, stop);
     at = stop;
   }
-  return total + between(distances, at, 0);
+  return total + between(distances, at, end);
 }
 
 /** Always goes to the closest stop that is left. Quick, but tends to leave far ones for last. */
-export function nearestNeighbour(distances: Distances): Tour {
-  const left = distances.map((_, stop) => stop).slice(1);
+export function nearestNeighbour(distances: Distances, end = 0): Tour {
+  const left = distances.map((_, stop) => stop).filter((stop) => stop !== 0 && stop !== end);
   const tour: number[] = [];
   let at = 0;
   while (left.length > 0) {
@@ -37,8 +38,8 @@ export function nearestNeighbour(distances: Distances): Tour {
  * 2-opt: walks part of the tour backwards wherever that makes it shorter, until no
  * such change is left. Every change saves at least one whole step, so this ends.
  */
-export function twoOpt(distances: Distances, tour: Tour): Tour {
-  const route = [0, ...tour, 0];
+export function twoOpt(distances: Distances, tour: Tour, end = 0): Tour {
+  const route = [0, ...tour, end];
   let isImproved = true;
   while (isImproved) {
     isImproved = false;
@@ -63,9 +64,9 @@ export function twoOpt(distances: Distances, tour: Tour): Tour {
 }
 
 /** Improves every starting tour and keeps the shortest result. The first one wins a tie. */
-export function bestTour(distances: Distances, starts: readonly Tour[]): Tour {
-  const tours = starts.map((start) => twoOpt(distances, start));
+export function bestTour(distances: Distances, starts: readonly Tour[], end = 0): Tour {
+  const tours = starts.map((start) => twoOpt(distances, start, end));
   return tours.reduce((best, tour) =>
-    tourLength(distances, tour) < tourLength(distances, best) ? tour : best,
+    tourLength(distances, tour, end) < tourLength(distances, best, end) ? tour : best,
   );
 }

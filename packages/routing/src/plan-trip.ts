@@ -78,3 +78,19 @@ export function planTrip(layout: StoreLayout, orders: Visit[][]): TripPlan {
         );
   return { ...together, unbatchedDistance };
 }
+
+/**
+ * Plans the rest of a trip again, from wherever the picker is to the packing station. The
+ * items come in the order planned so far. That order is a starting point here too, so the
+ * result is never longer than going on as before.
+ */
+export function planRest(layout: StoreLayout, from: Cell, visits: Visit[]): Stop[] {
+  const floor = openFloor(layout);
+  const stops = groupByShelf(visits);
+  const cells = [from, ...stops.map((stop) => stop.cell), floor.start];
+  const distances = cells.map((a) => cells.map((b) => floor.distance(a, b)));
+  const end = cells.length - 1;
+  const asBefore: Tour = stops.map((_, index) => index + 1);
+  const tour = bestTour(distances, [asBefore, nearestNeighbour(distances, end)], end);
+  return tour.map((number) => stops[number - 1]!);
+}

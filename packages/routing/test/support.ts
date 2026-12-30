@@ -34,12 +34,13 @@ export function randomOrder(random: Random, lineCount: number): Visit[] {
 }
 
 /**
- * The true shortest round trip, by trying every combination with dynamic programming
- * (Held-Karp). Only practical for about a dozen stops.
+ * The true shortest way past every stop and on to `goal`, by trying every combination with
+ * dynamic programming (Held-Karp). `goal` holds the distance from each stop to where the
+ * tour ends, which is back at stop 0 unless given. Only practical for about a dozen stops.
  */
-export function shortestPossible(distances: Distances): number {
+export function shortestPossible(distances: Distances, goal = distances[0]!): number {
   const stops = distances.length - 1;
-  if (stops === 0) return 0;
+  if (stops === 0) return goal[0]!;
   const all = 1 << stops;
   // best[visited][last]: the shortest way to visit exactly those stops, ending at `last`.
   const best = Array.from({ length: all }, () => new Array<number>(stops).fill(Infinity));
@@ -55,7 +56,7 @@ export function shortestPossible(distances: Distances): number {
       }
     }
   }
-  return Math.min(...best[all - 1]!.map((length, last) => length + distances[last + 1]![0]!));
+  return Math.min(...best[all - 1]!.map((length, last) => length + goal[last + 1]!));
 }
 
 export const isNextTo = (a: Cell, b: Cell) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1;

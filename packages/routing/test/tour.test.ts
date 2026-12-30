@@ -66,6 +66,18 @@ describe('tours', () => {
       expect(length).toBeLessThanOrEqual(tourLength(distances, nearest));
     }
   });
+
+  it('can end somewhere other than where they started', () => {
+    // On a line: the start at 5, the end at 0, and stops on both sides.
+    const places = [5, 3, 8, 1, 0];
+    const distances = places.map((a) => places.map((b) => Math.abs(a - b)));
+    const end = 4;
+    expect(nearestNeighbour(distances, end)).toEqual([1, 3, 2]);
+    expect(tourLength(distances, [1, 3, 2], end)).toBe(2 + 2 + 7 + 8);
+    // Out to the far side first, then home past the others.
+    expect(bestTour(distances, [[1, 3, 2]], end)).toEqual([2, 1, 3]);
+    expect(tourLength(distances, [], end)).toBe(5);
+  });
 });
 
 describe('the exact solver used for comparison', () => {
