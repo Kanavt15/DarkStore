@@ -40,6 +40,12 @@ export const useStartTrip = () =>
 export const usePackOrder = () =>
   useWorkAction((orderId: string) => ({ path: `orders/${orderId}/pack` }));
 
+export const useHandBack = () =>
+  useWorkAction((orderId: string) => ({ path: `orders/${orderId}/hand-back` }));
+
+export const usePutBack = () =>
+  useWorkAction((orderId: string) => ({ path: `put-backs/${orderId}/done` }));
+
 export const useResolveItem = () =>
   useWorkAction(({ itemId, ...body }: ResolveItem & { itemId: string }) => ({
     path: `items/${itemId}/resolve`,

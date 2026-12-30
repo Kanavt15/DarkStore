@@ -1,4 +1,4 @@
-import { devices, expect, test } from '@playwright/test';
+import { devices, expect, test } from './test';
 import { expectSoundPage, signIn } from './helpers';
 
 // Restocking fills every shelf, so these run one after another, after all other tests.

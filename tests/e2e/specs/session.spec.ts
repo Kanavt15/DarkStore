@@ -1,6 +1,6 @@
 import { AxeBuilder } from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
 import { expectNoSidewaysScroll, signIn } from './helpers';
+import { expect, test } from './test';
 
 const homes = [
   { role: 'Customer', path: '/shop', heading: 'Everything on the shelves' },

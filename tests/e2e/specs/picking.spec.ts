@@ -1,20 +1,25 @@
-import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { expect, test, type Page, type WebSocketRoute } from './test';
 import { add, expectSoundPage, fillLogin, pay, placeOrder, startShopping } from './helpers';
 
 const status = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
 const orderId = (page: Page) => page.url().split('/').at(-1)!;
 
+/** A picker at work, in a browser of their own. */
+async function goToWork(picker: Page, who: string) {
+  await picker.goto('/login');
+  await fillLogin(picker, who);
+  await expect(status(picker, 'Orders to pick')).toBeVisible();
+}
+
 test('an order is picked, packed and delivered while the customer watches', async ({
   page,
-  browser,
+  openPage,
 }, info) => {
   // Waits through a whole delivery and a refund.
   test.slow();
   // The picker is already waiting when the order comes in.
-  const picker = await (await browser.newContext()).newPage();
-  await picker.goto('/login');
-  await fillLogin(picker, `picker-${info.project.name}`);
-  await expect(status(picker, 'Orders to pick')).toBeVisible();
+  const picker = await openPage();
+  await goToWork(picker, `picker-${info.project.name}`);
 
   await startShopping(page, info, 'delivered');
   await add(page, 'Peanut butter');
@@ -61,7 +66,88 @@ test('an order is picked, packed and delivered while the customer watches', asyn
   await expectSoundPage(page);
   // Both really were live, and not just polling.
   await expect(picker.getByText('Live updates are off')).toHaveCount(0);
-  await picker.context().close();
+});
+
+test('an order that one picker hands back is finished by another', async ({
+  page,
+  openPage,
+}, info) => {
+  test.slow();
+  const picker = await openPage();
+  await goToWork(picker, `starts-${info.project.name}`);
+  await startShopping(page, info, 'waits');
+  await add(page, 'Peanut butter');
+  await add(page, 'Green tea bags');
+  await placeOrder(page);
+  await pay(page);
+  const shortId = orderId(page).slice(0, 8);
+  const take = (who: Page) =>
+    who.getByRole('button', { name: new RegExp(`order ${shortId}$`) }).click();
+
+  await take(picker);
+  await picker.getByRole('button', { name: 'Got it' }).click();
+  await expect(picker.getByText('1 of 2 done')).toBeVisible();
+  // The question comes first, and can be declined.
+  const handBack = picker.getByRole('button', { name: `Hand back order ${shortId}` });
+  await handBack.click();
+  await expect(picker.getByRole('button', { name: 'Keep picking' })).toBeFocused();
+  await expect(picker.getByText(/Bring the bag to the packing station first/)).toBeVisible();
+  // Above the buttons that phones keep at the bottom of the screen.
+  await picker.getByRole('button', { name: 'Keep picking' }).click({ trial: true });
+  const [keep, bar] = await Promise.all(
+    ['Keep picking', 'Got it'].map((name) => picker.getByRole('button', { name }).boundingBox()),
+  );
+  if (info.project.name === 'phone') expect(keep!.y + keep!.height).toBeLessThan(bar!.y);
+  await expectSoundPage(picker);
+  await picker.keyboard.press('Enter');
+  await expect(handBack).toBeFocused();
+  await picker.keyboard.press('Enter');
+  await picker.getByRole('button', { name: 'Hand it back' }).click();
+  await expect(status(picker, 'Orders to pick')).toBeFocused();
+  const row = picker.getByRole('listitem').filter({ hasText: `order ${shortId}` });
+  await expect(row).toContainText('1 item already in its bag at the packing station');
+  await expectSoundPage(picker);
+  await expect(status(page, 'Paid')).toBeVisible();
+  await expect(page.getByText('Waiting for another picker')).toBeVisible();
+
+  const colleague = await openPage();
+  await goToWork(colleague, `finishes-${info.project.name}`);
+  await take(colleague);
+  await expect(colleague.getByText(/started before.*with 1 item in it/)).toBeVisible();
+  await expect(colleague.getByText('1 of 2 done')).toBeVisible();
+  await expectSoundPage(colleague);
+  await colleague.getByRole('button', { name: 'Got it' }).click();
+  await colleague.getByRole('button', { name: 'Finish packing' }).click();
+  await expect(status(colleague, 'Orders to pick')).toBeFocused();
+  await expect(status(page, 'Delivered')).toBeVisible({ timeout: 15_000 });
+});
+
+test('what was picked for a cancelled order is put back', async ({ page, openPage }, info) => {
+  test.slow();
+  const picker = await openPage();
+  await goToWork(picker, `empties-${info.project.name}`);
+  await startShopping(page, info, 'gives-up');
+  await add(page, 'Peanut butter');
+  await placeOrder(page);
+  await pay(page);
+  const shortId = orderId(page).slice(0, 8);
+  await picker.getByRole('button', { name: new RegExp(`order ${shortId}$`) }).click();
+  await picker.getByRole('button', { name: 'Got it' }).click();
+  await picker.getByRole('button', { name: `Hand back order ${shortId}` }).click();
+  await picker.getByRole('button', { name: 'Hand it back' }).click();
+  await expect(status(picker, 'Orders to pick')).toBeFocused();
+
+  await expect(status(page, 'Paid')).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel order' }).click();
+  // Any picker can do it, so it does not matter that this one had the order before.
+  const toPutBack = picker.getByRole('region', { name: 'To put back' });
+  const done = toPutBack.getByRole('button', { name: new RegExp(`order ${shortId}$`) });
+  await expect(done).toBeVisible();
+  await expect(toPutBack).toContainText('Peanut butter');
+  await expectSoundPage(picker);
+  await done.click();
+  await expect(done).toHaveCount(0);
+  await expect(picker.locator(':focus')).toHaveText(/^(To put back|Orders to pick)$/);
 });
 
 /** Lets a test cut the page's live connection, and counts how often the server accepted one. */

@@ -121,10 +121,14 @@ export function Progress({ order }: { order: OrderDetail }) {
         Progress
       </h2>
       <ol className="mt-3 border-l-4 border-petrol">
-        {order.events.map((event) => (
+        {order.events.map((event, index) => (
           <li key={event.version} className="flex items-baseline gap-4 py-1.5 pl-4">
             <span className="w-20 text-sm text-steel">{formatTime(event.at)}</span>
-            <span className="font-semibold">{STATUS_TEXT[event.status]}</span>
+            <span className="font-semibold">
+              {event.status === 'PAID' && order.events[index - 1]?.status === 'PICKING'
+                ? 'Waiting for another picker'
+                : STATUS_TEXT[event.status]}
+            </span>
           </li>
         ))}
       </ol>

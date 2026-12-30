@@ -101,6 +101,11 @@ function Card({ order, now }: { order: BoardOrder; now: number }) {
       <span className="block text-steel">
         {unitCount} {unitCount === 1 ? 'item' : 'items'}, order {shortId(order.id)}
       </span>
+      {order.status === 'PAID' && checkedCount > 0 && (
+        <span className="block text-steel">
+          Handed back, {checkedCount} of {lineCount} checked
+        </span>
+      )}
       {pickerName && (
         <span className="block text-steel">
           {pickerName}

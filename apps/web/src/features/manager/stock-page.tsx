@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { ShelfTag } from '@/components/shelf-tag';
 import { LoadFailed, Loading } from '@/components/states';
 import { formatNumber } from '@/lib/number';
+import { CountList } from './count-list';
 import { useStock } from './use-store';
 
 function matches({ name, unit, shelfCode }: StockLevel, search: string): boolean {
@@ -19,7 +20,7 @@ function matches({ name, unit, shelfCode }: StockLevel, search: string): boolean
 
 export function StockPage() {
   const stock = useStock();
-  const onlyLow = useSearchParams().get('show') === 'low';
+  const show = useSearchParams().get('show');
   const [search, setSearch] = useState('');
 
   if (!stock.data) {
@@ -32,7 +33,9 @@ export function StockPage() {
   const { products } = stock.data;
   const units = products.reduce((total, item) => total + item.onHand, 0);
   const low = products.filter((item) => item.isLow);
-  const shown = (onlyLow ? low : products).filter((item) => matches(item, search.trim()));
+  const toCount = products.filter((item) => item.recountSince !== null);
+  const chosen = show === 'low' ? low : show === 'count' ? toCount : products;
+  const shown = chosen.filter((item) => matches(item, search.trim()));
 
   return (
     <>
@@ -55,13 +58,22 @@ export function StockPage() {
             className="mt-1 block min-h-12 w-full rounded border border-steel bg-panel px-3 pt-1 placeholder:text-steel"
           />
         </div>
-        <nav aria-label="Which products" className="flex gap-x-6">
+        <nav aria-label="Which products" className="flex flex-wrap gap-x-6">
           {[
-            { href: '/manage/stock', label: `All ${products.length}`, isCurrent: !onlyLow },
+            {
+              href: '/manage/stock',
+              label: `All ${products.length}`,
+              isCurrent: chosen === products,
+            },
             {
               href: '/manage/stock?show=low',
               label: `Running low ${low.length}`,
-              isCurrent: onlyLow,
+              isCurrent: chosen === low,
+            },
+            {
+              href: '/manage/stock?show=count',
+              label: `To count ${toCount.length}`,
+              isCurrent: chosen === toCount,
             },
           ].map(({ href, label, isCurrent }) => (
             <Link
@@ -81,7 +93,9 @@ export function StockPage() {
       <p role="status" className="sr-only">
         {shown.length} products shown
       </p>
-      {shown.length === 0 ? (
+      {chosen === toCount ? (
+        <CountList items={shown} search={search.trim()} />
+      ) : shown.length === 0 ? (
         <p className="mt-6 border-t border-line pt-6 text-lg">
           {search.trim() ? (
             <>Nothing matches “{search.trim()}”. Try part of a name, or a shelf like C-04.</>

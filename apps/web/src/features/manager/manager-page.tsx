@@ -30,7 +30,8 @@ export function ManagerPage() {
       <Loading label="Loading your store" className="h-96" />
     );
   }
-  const { store, orders, orderCounts, trips, lowStock, walking, rushHour } = overview.data;
+  const { store, orders, orderCounts, trips, lowStock, recountCount, walking, rushHour } =
+    overview.data;
   const total = Object.values(orderCounts).reduce((sum, orders) => sum + orders, 0);
   const late = orders.filter((order) => timeLeft(order.promisedAt, now).isLate);
 
@@ -54,6 +55,7 @@ export function ManagerPage() {
         <div className="space-y-8">
           {late.length > 0 && <LateOrders orders={late} now={now} />}
           <LowStock items={lowStock} selected={selected} onSelect={setSelected} />
+          {recountCount > 0 && <ToCount total={recountCount} />}
         </div>
       </div>
       <OrderBoard orders={orders} counts={orderCounts} now={now} />
@@ -209,6 +211,26 @@ function LowStock({
           </Link>
         </>
       )}
+    </section>
+  );
+}
+
+/** The books are wrong somewhere, and only somebody who looks can say by how much. */
+function ToCount({ total }: { total: number }) {
+  return (
+    <section aria-labelledby="to-count">
+      <h2 id="to-count" className="text-xl font-bold">
+        To count
+      </h2>
+      <p className="mt-1 text-steel">
+        Pickers did not find all there should be of {count(total, 'product')}.
+      </p>
+      <Link
+        href="/manage/stock?show=count"
+        className="mt-2 flex min-h-11 items-center font-semibold text-petrol underline underline-offset-4"
+      >
+        Count {total === 1 ? 'it' : 'them'}
+      </Link>
     </section>
   );
 }

@@ -102,11 +102,9 @@ function Cancel({ order }: { order: Order }) {
             {isPaid ? `Cancel this order and refund ${owed}?` : 'Cancel this order?'}
           </p>
           <p className="mt-1 text-steel">
-            {status === 'PICKING'
-              ? 'The picker is told to put its items back.'
-              : status === 'PACKED'
-                ? 'Its items go back on sale, so someone has to put them on their shelves.'
-                : 'Its items go back on sale.'}
+            Its items go back on sale.
+            {status !== 'PENDING_PAYMENT' &&
+              ' The pickers are told to put back what is in its bag.'}
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
             <Button disabled={cancel.isPending} onClick={() => cancel.mutate()}>

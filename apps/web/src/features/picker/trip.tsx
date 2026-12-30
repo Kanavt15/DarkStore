@@ -1,13 +1,23 @@
-import type { BaggedOrder, PickItem, PickTrip } from '@darkstore/contracts';
-import { createContext, useContext, useMemo, useState, type MouseEvent, type Ref } from 'react';
+import type { BaggedOrder, PickItem, PickTrip, PutBack } from '@darkstore/contracts';
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useState,
+  type MouseEvent,
+  type RefObject,
+} from 'react';
 import { Button } from '@/components/button';
 import { ShelfTag } from '@/components/shelf-tag';
 import { LoadFailed, Loading } from '@/components/states';
 import { StorePlan } from '@/features/store-plan/store-plan';
 import { useStorePlan } from '@/features/store-plan/use-store-plan';
 import { timeLeft } from '@/lib/due';
+import { count } from '@/lib/number';
 import { shortId } from '@/lib/short-id';
 import { useNow } from '@/lib/use-now';
+import { HandBack } from './hand-back';
+import { PutBacks } from './put-backs';
 import { usePackOrder, useResolveItem } from './use-work';
 
 /** The bag an item belongs in, or nothing when the trip is for one order. */
@@ -17,11 +27,13 @@ const useBag = (orderId: string) => useContext(BagContext)(orderId);
 export function Trip({
   trip,
   calledOff,
+  putBacks,
   heading,
 }: {
   trip: PickTrip;
   calledOff: BaggedOrder[];
-  heading: Ref<HTMLHeadingElement>;
+  putBacks: PutBack[];
+  heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const [chosenId, setChosenId] = useState<string>();
   const { items, orders, bagCount } = trip;
@@ -52,32 +64,50 @@ export function Trip({
         </p>
         {calledOff.map(({ id, bag }) => (
           <p key={id} role="alert" className="mt-4 border-l-4 border-fault bg-panel p-4">
-            <strong>Bag {bag} was cancelled.</strong> Put anything in it back on its shelf. This was
+            <strong>Bag {bag} was cancelled.</strong> There is nothing in it to put back. This was
             order {shortId(id)}.
           </p>
         ))}
+        {orders
+          .filter((order) => order.baggedCount > 0)
+          .map(({ id, bag, baggedCount }) => (
+            <p key={id} className="mt-4 border-l-4 border-tape bg-panel p-4">
+              <strong>{isBatch ? `Bag ${bag}` : 'This order'} was started before.</strong> Take its
+              bag from the packing station, with {count(baggedCount, 'item')} in it.
+            </p>
+          ))}
 
         <div className="mt-5 grid grid-cols-[minmax(0,1fr)] items-start gap-8 lg:grid-cols-2">
-          <div className="border-t-8 border-petrol bg-panel p-5">
-            {current ? (
-              <CurrentItem
-                // A fresh start for every item, so a half-made choice never carries over.
-                key={current.id}
-                item={current}
-                onSaved={() => setChosenId(undefined)}
-              />
-            ) : (
-              <Finish
-                key={orders[0]!.id}
-                order={orders[0]!}
-                items={items}
-                bagsLeft={orders.length}
-              />
-            )}
+          <div>
+            <div className="border-t-8 border-petrol bg-panel p-5">
+              {current ? (
+                <CurrentItem
+                  // A fresh start for every item, so a half-made choice never carries over.
+                  key={current.id}
+                  item={current}
+                  onSaved={() => setChosenId(undefined)}
+                />
+              ) : (
+                <Finish
+                  key={orders[0]!.id}
+                  order={orders[0]!}
+                  items={items}
+                  bagsLeft={orders.length}
+                />
+              )}
+            </div>
+            {/* Below what comes next, because this can wait until the end of the trip. */}
+            <PutBacks
+              putBacks={putBacks.filter((putBack) => putBack.bag !== null)}
+              isUrgent
+              isBatch={isBatch}
+              onDone={() => heading.current?.focus()}
+            />
           </div>
           <div className="space-y-6">
             <ItemList items={items} currentId={current?.id} onChoose={setChosenId} />
             <Floor trip={trip} current={current} />
+            <HandBack trip={trip} />
           </div>
         </div>
       </div>
@@ -352,7 +382,7 @@ function ItemRow({
 
 function Floor({ trip, current }: { trip: PickTrip; current: PickItem | undefined }) {
   const plan = useStorePlan();
-  const { items, walk, distance, cartOrderDistance } = trip;
+  const { items, walk, isReplanned, distance, cartOrderDistance } = trip;
   const open = items.filter((item) => !item.isResolved);
   const walkers = useMemo(() => [{ id: 'me', name: 'You', walk }], [walk]);
   return (
@@ -360,11 +390,18 @@ function Floor({ trip, current }: { trip: PickTrip; current: PickItem | undefine
       <h2 id="route" className="text-xl font-bold">
         Your route
       </h2>
-      {distance !== null && cartOrderDistance !== null && (
+      {isReplanned ? (
         <p className="mb-3 text-steel">
-          Optimized route of {distance} m
-          {cartOrderDistance > distance && `, instead of ${cartOrderDistance} m in cart order`}.
+          Planned again when an order left your trip. {walk.path.length - 1} m to go.
         </p>
+      ) : (
+        distance !== null &&
+        cartOrderDistance !== null && (
+          <p className="mb-3 text-steel">
+            Optimized route of {distance} m
+            {cartOrderDistance > distance && `, instead of ${cartOrderDistance} m in cart order`}.
+          </p>
+        )
       )}
       {plan.isError ? (
         <LoadFailed error={plan.error} onRetry={() => void plan.refetch()} />

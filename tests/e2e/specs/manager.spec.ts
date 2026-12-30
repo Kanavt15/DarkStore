@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 import { expectSoundPage, signIn } from './helpers';
 
 const map = (page: Page) => page.getByRole('region', { name: 'Store map' });
