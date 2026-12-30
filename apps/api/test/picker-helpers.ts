@@ -17,6 +17,10 @@ export function pickerActions(shop: Shop) {
     });
   const pack = (picker: Staff, orderId: string) =>
     shop.call('POST', `/api/picker/orders/${orderId}/pack`, { cookie: picker.cookie });
+  const handBack = (picker: Staff, orderId: string) =>
+    shop.call('POST', `/api/picker/orders/${orderId}/hand-back`, { cookie: picker.cookie });
+  const putBack = (picker: Staff, orderId: string) =>
+    shop.call('POST', `/api/picker/put-backs/${orderId}/done`, { cookie: picker.cookie });
   const workOf = async (picker: Staff) => {
     const response = await shop.call('GET', '/api/picker/work', { cookie: picker.cookie });
     expect(response.status).toBe(200);
@@ -27,6 +31,8 @@ export function pickerActions(shop: Shop) {
     start,
     resolve,
     pack,
+    handBack,
+    putBack,
     workOf,
 
     /** Finds everything still open on an order, or on the whole trip. */

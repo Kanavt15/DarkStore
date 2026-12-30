@@ -33,9 +33,11 @@ async function describeOrder(db: Database, order: Order): Promise<OrderDetail> {
         unit: orderItems.unit,
         unitPricePaise: orderItems.unitPricePaise,
         qty: orderItems.qty,
-        // Until the order is packed the picker can still change this.
+        // Until the order is packed a picker can still change this.
         missingQty:
-          order.status === 'PICKING' ? sql<number>`0`.mapWith(Number) : orderItems.missingQty,
+          order.status === 'PICKING' || order.status === 'PAID'
+            ? sql<number>`0`.mapWith(Number)
+            : orderItems.missingQty,
       })
       .from(orderItems)
       .where(eq(orderItems.orderId, order.id))

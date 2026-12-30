@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
@@ -6,7 +7,8 @@ import {
   type PickerWork,
   type ServerToClientEvents,
 } from '@darkstore/contracts';
-import { stores } from '@darkstore/db';
+import { outbox, stores } from '@darkstore/db';
+import { isNull } from 'drizzle-orm';
 import { io as connect, type Socket } from 'socket.io-client';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAccessTokens } from '../src/modules/auth/access-tokens';
@@ -14,7 +16,7 @@ import { ACCESS_COOKIE } from '../src/modules/auth/cookies';
 import { relayOutbox } from '../src/modules/events/outbox';
 import { openEventQueue, startEventWorker } from '../src/modules/events/queue';
 import { createAnnouncer, realtimeConsumer } from '../src/modules/realtime/announce';
-import { startSocketServer } from '../src/modules/realtime/socket-server';
+import { SOCKETS_PER_USER, startSocketServer } from '../src/modules/realtime/socket-server';
 import { connectRedis } from '../src/platform/redis';
 import { startSweep } from '../src/platform/sweeps';
 import { startTestApp, WEB_ORIGIN, type TestApp } from './helpers';
@@ -174,6 +176,38 @@ describe('who hears about an order', () => {
     expect(changes.every(([, change]) => (change as { version: number }).version <= 3)).toBe(true);
   });
 
+  it('is asked to look again when stock or put-backs change, only in that store', async () => {
+    const [product] = await shop.productsWithStock([5]);
+    const { orderId } = await shop.paidOrder([1]);
+    const [managerUser, pickerUser] = [await shop.staff('MANAGER'), await shop.staff('PICKER')];
+    const app = pickerActions(shop);
+    await app.start(pickerUser, orderId);
+    await app.findAll(pickerUser);
+    await shop.call('POST', `/api/orders/${orderId}/cancel`, { cookie: managerUser.cookie });
+    // Everything up to here has been announced once the queue is empty.
+    await vi.waitFor(async () => {
+      const left = await api.db.select().from(outbox).where(isNull(outbox.publishedAt));
+      expect(left).toEqual([]);
+    }, 5_000);
+
+    const manager = await listen(await shop.staff('MANAGER'), 1);
+    const picker = await listen(await shop.staff('PICKER'), 1);
+    await shop.call('PUT', `/api/manager/counts/${randomUUID()}`, {
+      cookie: managerUser.cookie,
+      body: { productId: product!.id, counted: 4 },
+    });
+    await vi.waitFor(() => expect(manager.heard).toContainEqual(['floor.changed']), 5_000);
+    manager.heard.length = 0;
+    await shop.call('PUT', `/api/manager/deliveries/${randomUUID()}`, {
+      cookie: managerUser.cookie,
+      body: { items: [{ productId: product!.id, qty: 4 }] },
+    });
+    await vi.waitFor(() => expect(manager.heard).toContainEqual(['floor.changed']), 5_000);
+    picker.heard.length = 0;
+    expect((await app.putBack(pickerUser, orderId)).status).toBe(200);
+    await vi.waitFor(() => expect(picker.heard).toContainEqual(['queue.changed']), 5_000);
+  });
+
   it('ignores messages from another deployment on the same Redis', async () => {
     const [buyer] = await shop.customers(1);
     const { heard } = await listen(buyer!);
@@ -212,6 +246,31 @@ describe('opening a socket', () => {
     const [buyer] = await shop.customers(1);
     expect(await refusal(open(buyer!.cookie, { origin: 'https://evil.example' }))).toBeTruthy();
     await listen(buyer!);
+  });
+
+  it('is limited for each user on each server, however fast they come', async () => {
+    const [buyer, other] = await shop.customers(2);
+    const answers = await Promise.all(
+      Array.from({ length: SOCKETS_PER_USER + 10 }, async () => {
+        const client = open(buyer!.cookie);
+        const answer = await new Promise<string>((resolve) => {
+          client.once('connect', () => resolve('in'));
+          client.once('connect_error', (error) => resolve(error.message));
+        });
+        return { client, answer };
+      }),
+    );
+    const inside = answers.filter(({ answer }) => answer === 'in');
+    expect(inside).toHaveLength(SOCKETS_PER_USER);
+    const refused = answers.filter(({ answer }) => answer !== 'in');
+    expect(refused.every(({ answer }) => answer === 'TOO_MANY_CONNECTIONS')).toBe(true);
+
+    // Nobody else is affected, and closing one makes room for another.
+    await listen(other!);
+    await listen(buyer!, 1);
+    inside[0]!.client.disconnect();
+    await vi.waitFor(() => listen(buyer!), 5_000);
+    expect(await refusal(open(buyer!.cookie))).toBe('TOO_MANY_CONNECTIONS');
   });
 
   it('lasts only as long as the session', async () => {

@@ -1,12 +1,13 @@
 import type { RestockItem, RestockPlan, RestockRequest } from '@darkstore/contracts';
 import { restocks, type Database } from '@darkstore/db';
 import { HttpError } from '../../platform/errors';
+import { recordFloorEvent } from '../events/outbox';
 import { FORECAST_HOURS, type Forecaster } from '../forecast/forecaster';
 import { HOUR_MS } from '../forecast/provider';
 import { suggestRestock } from '../forecast/suggest';
 import { addDelivery } from '../inventory/stock';
-import { requireStore } from './overview';
 import { listStock } from './stock';
+import { requireStore } from './store';
 
 /** What to bring in, given the stock right now and what the next day is expected to sell. */
 export async function planRestock(
@@ -76,5 +77,6 @@ export async function receiveDelivery(
     if (!(await addDelivery(tx, delivery, items))) {
       throw new HttpError(404, 'PRODUCT_NOT_FOUND', 'Your store does not sell one of these');
     }
+    await recordFloorEvent(tx, 'stock.changed', delivery.storeId);
   });
 }

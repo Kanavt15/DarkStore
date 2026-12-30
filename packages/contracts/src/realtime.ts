@@ -20,7 +20,7 @@ export interface ServerToClientEvents {
   'order.changed': (message: OrderChanged) => void;
   /** To the pickers of a store. Carries no order data, because pickers may not see it. */
   'queue.changed': () => void;
-  /** To the managers of a store: a picker checked an item, so the floor looks different. */
+  /** To the managers of a store: an item was checked, or units arrived or were counted. */
   'floor.changed': () => void;
   /** Messages may have been missed, so everything on screen should be fetched again. */
   resync: () => void;

@@ -1,9 +1,10 @@
 import { WALKING_CELLS_PER_SECOND, type Walk } from '@darkstore/contracts';
-import { orderItems, orders, pickBatches, users, type Database } from '@darkstore/db';
+import { orderItems, orders, pickBatches, putBacks, users, type Database } from '@darkstore/db';
 import { suggestTrip } from '@darkstore/routing';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { HttpError } from '../../platform/errors';
 import { packOrder, resolveItem, startTrip } from '../picking/pick-order';
+import { finishPutBack } from '../picking/put-backs';
 import { loadTrips, type Trip } from '../picking/trips';
 import type { Picker } from '../picking/work';
 import { byAge } from './people';
@@ -45,7 +46,7 @@ export async function movePickers(deps: RushHourDeps, now: number): Promise<numb
     try {
       const hasActed = trip
         ? await continueTrip(deps, picker, trip, now)
-        : await setOff(db, picker);
+        : (await putBack(db, picker)) || (await setOff(db, picker));
       if (hasActed) steps++;
     } catch (error) {
       // Somebody else was faster, or a manager cancelled the order. They look again next time.
@@ -71,6 +72,22 @@ async function continueTrip(
   for (const { id, status } of trip.orders) {
     if (status === 'PICKING') await packOrder(db, picker, id);
   }
+  return true;
+}
+
+/** Empties the bag of a simulated order that was cancelled, if there is one. */
+async function putBack(db: Database, { id, storeId }: Picker): Promise<boolean> {
+  const [open] = await db
+    .select({ orderId: putBacks.orderId })
+    .from(putBacks)
+    .innerJoin(orders, eq(orders.id, putBacks.orderId))
+    .where(
+      and(eq(putBacks.storeId, storeId), isNull(putBacks.doneAt), eq(orders.isSimulated, true)),
+    )
+    .orderBy(asc(putBacks.createdAt))
+    .limit(1);
+  if (!open) return false;
+  await finishPutBack(db, { id, storeId }, open.orderId);
   return true;
 }
 

@@ -5,13 +5,14 @@ import {
   outbox,
   payments,
   pickBatches,
+  putBacks,
   hourlyDemand,
   refunds,
   rushHours,
   stores,
   users,
 } from '@darkstore/db';
-import { count, eq, isNotNull, sql } from 'drizzle-orm';
+import { count, eq, gt, isNotNull, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { demandConsumer } from '../src/modules/events/demand';
 import { storeEventSchema } from '../src/modules/events/outbox';
@@ -236,6 +237,24 @@ describe('the simulated pickers', () => {
     while ((await sendDueRefunds({ db: api.db, logger: api.logger, ...api.payments })) > 0);
     const left = await api.db.select().from(refunds).where(eq(refunds.status, 'PENDING'));
     expect(left).toEqual([]);
+  });
+
+  it('put back what they had for an order that is cancelled', async () => {
+    await startSmall();
+    await sendShoppers(deps, await lastMoment());
+    // Everybody sets off, and checks one item.
+    await movePickers(deps, Date.now());
+    await movePickers(deps, LATER);
+    const [item] = await api.db.select().from(orderItems).where(gt(orderItems.pickedQty, 0));
+    await shop.call('POST', `/api/orders/${item!.orderId}/cancel`, { cookie: manager.cookie });
+    expect(await api.db.select().from(putBacks)).toMatchObject([
+      { orderId: item!.orderId, doneAt: null },
+    ]);
+    await pickEverything();
+    const [done] = await api.db.select().from(putBacks);
+    expect(done!.doneAt).not.toBeNull();
+    const [doneBy] = await api.db.select().from(users).where(eq(users.id, done!.doneBy!));
+    expect(doneBy).toMatchObject({ role: 'PICKER', isSimulated: true });
   });
 
   it('do everything once when two workers move them together', async () => {

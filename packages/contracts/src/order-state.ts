@@ -4,7 +4,8 @@ import type { OrderStatus } from './statuses';
 export const ORDER_TRANSITIONS: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
   PENDING_PAYMENT: ['PAID', 'EXPIRED', 'CANCELLED'],
   PAID: ['PICKING', 'CANCELLED'],
-  PICKING: ['PACKED', 'CANCELLED'],
+  // A picker who cannot finish hands the order back to the queue.
+  PICKING: ['PACKED', 'PAID', 'CANCELLED'],
   PACKED: ['OUT_FOR_DELIVERY', 'CANCELLED'],
   OUT_FOR_DELIVERY: ['DELIVERED'],
   DELIVERED: [],

@@ -2,7 +2,8 @@ import { resolveItemSchema, startTripSchema } from '@darkstore/contracts';
 import type { Database } from '@darkstore/db';
 import type { Request, Response } from 'express';
 import { currentStoreId, currentUser, uuidParam, type Route } from '../../platform/routes';
-import { packOrder, resolveItem, startTrip } from './pick-order';
+import { handBackOrder, packOrder, resolveItem, startTrip } from './pick-order';
+import { finishPutBack } from './put-backs';
 import { describeWork, type Picker } from './work';
 
 /** Every action answers with the picker's new situation, so the screen needs no second request. */
@@ -38,6 +39,18 @@ export function pickingRoutes({ db }: { db: Database }): Route[] {
       path: '/api/picker/orders/:orderId/pack',
       access: ['PICKER'],
       handler: withWork((picker, req) => packOrder(db, picker, uuidParam(req, 'orderId'))),
+    },
+    {
+      method: 'post',
+      path: '/api/picker/orders/:orderId/hand-back',
+      access: ['PICKER'],
+      handler: withWork((picker, req) => handBackOrder(db, picker, uuidParam(req, 'orderId'))),
+    },
+    {
+      method: 'post',
+      path: '/api/picker/put-backs/:orderId/done',
+      access: ['PICKER'],
+      handler: withWork((picker, req) => finishPutBack(db, picker, uuidParam(req, 'orderId'))),
     },
   ];
 }

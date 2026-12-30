@@ -1,11 +1,16 @@
-import { restockRequestSchema, type StockList } from '@darkstore/contracts';
+import {
+  restockRequestSchema,
+  stockCountSchema,
+  type StockCountResult,
+} from '@darkstore/contracts';
 import type { Database } from '@darkstore/db';
 import { currentStoreId, currentUser, uuidParam, type Route } from '../../platform/routes';
 import type { Forecaster } from '../forecast/forecaster';
 import { startRushHour, stopRushHour } from '../rush-hour/rush-hour';
-import { describeStore, requireStore } from './overview';
+import { saveCount } from './count';
+import { describeStore } from './overview';
 import { planRestock, receiveDelivery } from './restock';
-import { listStock } from './stock';
+import { describeStock } from './stock';
 
 export function managerRoutes({ db, forecast }: { db: Database; forecast: Forecaster }): Route[] {
   return [
@@ -42,12 +47,19 @@ export function managerRoutes({ db, forecast }: { db: Database; forecast: Foreca
       path: '/api/manager/stock',
       access: ['MANAGER'],
       handler: async (req, res) => {
+        res.json(await describeStock(db, currentStoreId(req)));
+      },
+    },
+    {
+      // Like a delivery, a count is named by the caller, so that repeating it is safe.
+      method: 'put',
+      path: '/api/manager/counts/:countId',
+      access: ['MANAGER'],
+      handler: async (req, res) => {
         const storeId = currentStoreId(req);
-        const [store, products] = await Promise.all([
-          requireStore(db, storeId),
-          listStock(db, storeId),
-        ]);
-        const body: StockList = { store, products };
+        const count = { id: uuidParam(req, 'countId'), storeId, managerId: currentUser(req).id };
+        const shortBy = await saveCount(db, count, stockCountSchema.parse(req.body));
+        const body: StockCountResult = { ...(await describeStock(db, storeId)), shortBy };
         res.json(body);
       },
     },

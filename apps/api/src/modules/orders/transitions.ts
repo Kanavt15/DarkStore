@@ -45,7 +45,7 @@ async function recordStatus(
     actorId: change.actor.id,
     reason: change.reason,
   });
-  await recordEvent(tx, 'order.status_changed', order);
+  await recordEvent(tx, 'order.status_changed', order, change.from);
 }
 
 export async function createOrder(

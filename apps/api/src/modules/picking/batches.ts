@@ -1,6 +1,15 @@
 import { pickBatches, type Transaction } from '@darkstore/db';
 import { and, eq, sql } from 'drizzle-orm';
 
+/** Orders of one trip are locked one by one, so changes to the trip itself need this too. */
+export async function lockBatch(tx: Transaction, batchId: string): Promise<void> {
+  await tx
+    .select({ id: pickBatches.id })
+    .from(pickBatches)
+    .where(eq(pickBatches.id, batchId))
+    .for('update');
+}
+
 /**
  * Ends a picker's trip once none of its orders is still being picked. Call it
  * after changing the order's status, and before locking its payment or stock.
@@ -12,11 +21,7 @@ export async function closeBatchWhenDone(
   status: 'COMPLETED' | 'CANCELLED',
 ): Promise<void> {
   // Locked by itself first, so that two orders finishing together see each other's change.
-  await tx
-    .select({ id: pickBatches.id })
-    .from(pickBatches)
-    .where(eq(pickBatches.id, batchId))
-    .for('update');
+  await lockBatch(tx, batchId);
   await tx
     .update(pickBatches)
     .set({

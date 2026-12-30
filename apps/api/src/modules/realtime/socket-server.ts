@@ -19,6 +19,12 @@ import { userRooms } from '../orders/policy';
 import { socketKey } from './announce';
 
 /**
+ * How many sockets one user can have on each API server. Every open tab uses one. Those
+ * beyond it are refused, and their pages ask for news every few seconds instead.
+ */
+export const SOCKETS_PER_USER = 20;
+
+/**
  * Live updates. The server alone puts sockets into rooms, from the signed-in user,
  * so there is no request a client could make to hear about someone else's orders.
  */
@@ -50,6 +56,11 @@ export function startSocketServer(
     const cookies = (socket.request as Request).cookies as Record<string, string | undefined>;
     accessTokens.verify(cookies[ACCESS_COOKIE]).then((session) => {
       if (!session) return next(new Error('UNAUTHENTICATED'));
+      // Joining before the next socket is checked means that a burst is counted correctly.
+      const ownSockets = `user:${session.user.id}`;
+      const openCount = io.sockets.adapter.rooms.get(ownSockets)?.size ?? 0;
+      if (openCount >= SOCKETS_PER_USER) return next(new Error('TOO_MANY_CONNECTIONS'));
+      void socket.join(ownSockets);
       socket.data = session;
       next();
     }, next);

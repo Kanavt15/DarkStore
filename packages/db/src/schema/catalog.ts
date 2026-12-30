@@ -11,7 +11,7 @@ import {
   text,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { createdAt, id } from './columns';
+import { createdAt, id, time } from './columns';
 import { restocks } from './restocks';
 import { shelves, stores } from './store';
 import { users } from './users';
@@ -60,6 +60,8 @@ export const inventory = pgTable(
     onHand: integer('on_hand').notNull(),
     reserved: integer('reserved').notNull().default(0),
     lowStockThreshold: integer('low_stock_threshold').notNull(),
+    /** Set when a picker did not find units that should be there, until somebody counts. */
+    recountSince: time('recount_since'),
   },
   (t) => [
     primaryKey({ columns: [t.storeId, t.productId] }),

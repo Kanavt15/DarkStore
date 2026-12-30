@@ -102,11 +102,12 @@ describe('the relay', () => {
   });
 
   it('shares a backlog between relays without sending anything twice', async () => {
-    const payload = (await paidEvent((await shop.paidOrder([1])).orderId)).payload;
+    const { orderId } = await shop.paidOrder([1]);
+    const { payload } = await paidEvent(orderId);
     await api.db.insert(outbox).values(
       Array.from({ length: 450 }, () => ({
         type: 'order.refund_changed',
-        aggregateId: payload.orderId,
+        aggregateId: orderId,
         payload,
       })),
     );

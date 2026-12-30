@@ -4,24 +4,15 @@ import {
   type BoardStatus,
   type ManagerOverview,
 } from '@darkstore/contracts';
-import { orderItems, orders, pickBatches, stores, users, type Database } from '@darkstore/db';
+import { orderItems, orders, pickBatches, users, type Database } from '@darkstore/db';
 import { and, asc, count, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import { HttpError } from '../../platform/errors';
 import { loadTrips, type Trip } from '../picking/trips';
 import { currentRushHour } from '../rush-hour/rush-hour';
-import { listLowStock } from './stock';
+import { countRecounts, listLowStock } from './stock';
+import { requireStore } from './store';
 
 export const BOARD_LIMIT = 200;
-
-export async function requireStore(db: Database, storeId: string) {
-  const [store] = await db
-    .select({ id: stores.id, name: stores.name })
-    .from(stores)
-    .where(eq(stores.id, storeId));
-  if (!store) throw new HttpError(404, 'STORE_NOT_FOUND', 'Your store no longer exists');
-  return store;
-}
 
 /** Paid orders that have not arrived yet, the ones due first at the top. */
 async function listBoard(db: Database, storeId: string): Promise<BoardOrder[]> {
@@ -98,15 +89,17 @@ const describeTrip = ({ id, pickerName, orders, items, walk }: Trip) => ({
 /** Everything on the manager's main screen, in one answer. */
 export async function describeStore(db: Database, storeId: string): Promise<ManagerOverview> {
   const active = and(eq(pickBatches.storeId, storeId), eq(pickBatches.status, 'ACTIVE'));
-  const [store, board, orderCounts, trips, rushHour, lowStock, walking] = await Promise.all([
-    requireStore(db, storeId),
-    listBoard(db, storeId),
-    countBoard(db, storeId),
-    loadTrips(db, active),
-    currentRushHour(db, storeId),
-    listLowStock(db, storeId),
-    measureWalking(db, storeId),
-  ]);
+  const [store, board, orderCounts, trips, rushHour, lowStock, recountCount, walking] =
+    await Promise.all([
+      requireStore(db, storeId),
+      listBoard(db, storeId),
+      countBoard(db, storeId),
+      loadTrips(db, active),
+      currentRushHour(db, storeId),
+      listLowStock(db, storeId),
+      countRecounts(db, storeId),
+      measureWalking(db, storeId),
+    ]);
   return {
     store,
     orders: board,
@@ -115,6 +108,7 @@ export async function describeStore(db: Database, storeId: string): Promise<Mana
     trips: trips.filter((trip) => trip.items.length > 0).map(describeTrip),
     rushHour,
     lowStock,
+    recountCount,
     walking,
   };
 }

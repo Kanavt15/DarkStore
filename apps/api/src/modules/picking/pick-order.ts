@@ -9,13 +9,14 @@ import {
   type Transaction,
 } from '@darkstore/db';
 import { fitsOneTrip, planTrip } from '@darkstore/routing';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, arrayContains, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { HttpError } from '../../platform/errors';
 import { recordEvent } from '../events/outbox';
 import { consumeStock } from '../inventory/stock';
 import { lockOrder, transitionOrder, type Actor, type LockedOrder } from '../orders/transitions';
 import { lockPayment, requestFullRefund, requestMissingItemsRefund } from '../payments/apply-event';
 import { closeBatchWhenDone } from './batches';
+import { leaveTrip } from './leave-trip';
 import type { Picker } from './work';
 
 const notFound = () =>
@@ -84,6 +85,7 @@ async function planOrders(tx: Transaction, storeId: string, waiting: LockedOrder
     .select({
       orderId: orderItems.orderId,
       qty: orderItems.qty,
+      isOpen: isNull(orderItems.resolvedAt).mapWith(Boolean),
       itemId: orderItems.id,
       shelfId: shelves.id,
       cell: { x: shelves.accessX, y: shelves.accessY },
@@ -108,8 +110,16 @@ async function planOrders(tx: Transaction, storeId: string, waiting: LockedOrder
   if (!fitsOneTrip(units)) {
     throw new HttpError(400, 'TRIP_TOO_BIG', 'Those orders are too much for one trip');
   }
-  const { stops, ...distances } = planTrip(store!.layout, linesOf);
-  return { ...distances, route: stops.map(({ shelfId, itemIds }) => ({ shelfId, itemIds })) };
+  // What is in the bag of an order that was handed back does not have to be fetched again.
+  const { stops, ...distances } = planTrip(
+    store!.layout,
+    linesOf.map((items) => items.filter((item) => item.isOpen)),
+  );
+  return {
+    ...distances,
+    orderIds: byAge.map((order) => order.id),
+    route: stops.map(({ shelfId, itemIds }) => ({ shelfId, itemIds })),
+  };
 }
 
 /** Saves how much of an item was found. It can be corrected until the order is packed. */
@@ -135,6 +145,41 @@ export async function resolveItem(
       .where(eq(orderItems.id, itemId));
     await recordEvent(tx, 'order.item_checked', order);
   });
+}
+
+/**
+ * Gives an order back to the queue. Nothing the picker has answered for is lost: the bag
+ * waits at the packing station, where every trip begins, and the next picker goes on from
+ * there. A repeated request changes nothing, whoever has the order by then.
+ */
+export async function handBackOrder(db: Database, picker: Picker, orderId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const order = await lockOrder(tx, orderId);
+    if (!order) throw notFound();
+    if (!(await isPickedBy(tx, order, picker))) {
+      if (await hadOnTrip(tx, orderId, picker)) return;
+      throw notFound();
+    }
+    if (order.status !== 'PICKING') {
+      throw new HttpError(409, 'PICK_CLOSED', 'This order is no longer being picked');
+    }
+    await leaveTrip(tx, order, () =>
+      transitionOrder(tx, order, 'PAID', {
+        actor: actor(picker),
+        reason: 'Handed back by the picker',
+        set: { batchId: null },
+      }),
+    );
+  });
+}
+
+async function hadOnTrip(tx: Transaction, orderId: string, picker: Picker): Promise<boolean> {
+  const [batch] = await tx
+    .select({ id: pickBatches.id })
+    .from(pickBatches)
+    .where(and(eq(pickBatches.pickerId, picker.id), arrayContains(pickBatches.orderIds, [orderId])))
+    .limit(1);
+  return batch !== undefined;
 }
 
 /**

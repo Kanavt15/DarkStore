@@ -43,6 +43,13 @@
       "when": 1798612273894,
       "tag": "0005_restocks_and_rush_hours",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798619317991,
+      "tag": "0006_hand_backs_and_counts",
+      "breakpoints": true
     }
   ]
 }

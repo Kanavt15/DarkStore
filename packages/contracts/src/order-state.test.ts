@@ -31,6 +31,8 @@ describe('order state machine', () => {
     ['OUT_FOR_DELIVERY', 'CANCELLED'],
     ['CANCELLED', 'PAID'],
     ['PAID', 'PAID'],
+    ['PACKED', 'PAID'],
+    ['PACKED', 'PICKING'],
   ] as const)('refuses %s to %s', (from, to) => {
     expect(canTransition(from, to)).toBe(false);
   });

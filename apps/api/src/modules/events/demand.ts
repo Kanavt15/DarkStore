@@ -27,6 +27,8 @@ export const demandConsumer =
   (db: Database): Consumer =>
   async (event) => {
     if (event.type !== 'order.status_changed' || event.payload.status !== 'PAID') return;
+    // Handed back by its picker, so it was counted when the customer paid.
+    if (event.payload.from === 'PICKING') return;
     await db.transaction(async (tx) => {
       if (!(await claimEvent(tx, 'demand', event.id))) return;
       await tx

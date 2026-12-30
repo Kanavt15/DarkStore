@@ -1,11 +1,14 @@
 import {
   inventory,
   orderItems,
+  orders,
+  putBacks,
   reservations,
+  stockCounts,
   stockMovements,
   type Transaction,
 } from '@darkstore/db';
-import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, notExists, or, sql } from 'drizzle-orm';
 
 /*
  * All changes to stock go through here. Each function locks its inventory rows in
@@ -192,6 +195,37 @@ export async function consumeStock(
         ...(missingQty > 0 ? [movement(productId, missingQty, 'PICK_MISSING')] : []),
       ]),
     );
+  await askForRecount(tx, order);
+}
+
+/**
+ * Marks shelves that held less than the books said, unless somebody has counted since the
+ * picker looked. The caller must already hold the inventory rows.
+ */
+export async function askForRecount(tx: Transaction, order: OrderRef): Promise<void> {
+  const countedSince = tx
+    .select({ id: stockCounts.id })
+    .from(stockCounts)
+    .where(
+      and(
+        eq(stockCounts.storeId, inventory.storeId),
+        eq(stockCounts.productId, inventory.productId),
+        gt(stockCounts.createdAt, orderItems.resolvedAt),
+      ),
+    );
+  await tx
+    .update(inventory)
+    .set({ recountSince: sql`coalesce(${inventory.recountSince}, now())` })
+    .from(orderItems)
+    .where(
+      and(
+        eq(orderItems.orderId, order.id),
+        gt(orderItems.missingQty, 0),
+        eq(inventory.storeId, order.storeId),
+        eq(inventory.productId, orderItems.productId),
+        notExists(countedSince),
+      ),
+    );
 }
 
 /** Puts what was packed back on sale, for an order cancelled before it left. */
@@ -266,4 +300,80 @@ export async function addDelivery(
       ),
     );
   return true;
+}
+
+interface CountedProduct {
+  storeId: string;
+  productId: string;
+}
+
+/** Locks the stock of one product. False if the store does not sell it. */
+export async function lockProduct(
+  tx: Transaction,
+  { storeId, productId }: CountedProduct,
+): Promise<boolean> {
+  const rows = await tx
+    .select({ productId: inventory.productId })
+    .from(inventory)
+    .where(and(eq(inventory.storeId, storeId), eq(inventory.productId, productId)))
+    .for('update');
+  return rows.length > 0;
+}
+
+/**
+ * Makes the books agree with what somebody counted on a shelf. Some units on the books are
+ * not on the shelf, and are added to the count:
+ *
+ * - what pickers have answered for on orders that are not packed. Packing takes both found
+ *   and missing units off the books, so the missing ones have to stay on until then
+ * - what is in the bags of cancelled orders, waiting to be put back
+ *
+ * Units that are promised to customers stay on the books even if they are not there, until
+ * a picker finds them missing and the customer is refunded. Returns how many those are.
+ * The caller must have locked the product.
+ */
+export async function correctStock(
+  tx: Transaction,
+  { storeId, productId, actorId }: CountedProduct & { actorId: string },
+  counted: number,
+): Promise<number> {
+  const product = and(eq(inventory.storeId, storeId), eq(inventory.productId, productId));
+  const [row] = await tx
+    .select({ onHand: inventory.onHand, reserved: inventory.reserved })
+    .from(inventory)
+    .where(product);
+  const { onHand, reserved } = row!;
+
+  const isBeingPicked = inArray(orders.status, ['PAID', 'PICKING']);
+  const [bags] = await tx
+    .select({
+      units: sql<number>`coalesce(sum(
+        ${orderItems.pickedQty} + CASE WHEN ${isBeingPicked} THEN ${orderItems.missingQty} ELSE 0 END
+      ), 0)`.mapWith(Number),
+    })
+    .from(orderItems)
+    .innerJoin(orders, eq(orders.id, orderItems.orderId))
+    .leftJoin(putBacks, and(eq(putBacks.orderId, orders.id), isNull(putBacks.doneAt)))
+    .where(
+      and(
+        eq(orders.storeId, storeId),
+        eq(orderItems.productId, productId),
+        or(isBeingPicked, sql`${putBacks.orderId} IS NOT NULL`),
+      ),
+    );
+
+  const found = counted + bags!.units;
+  const corrected = Math.max(found, reserved);
+  await tx.update(inventory).set({ onHand: corrected, recountSince: null }).where(product);
+  if (corrected !== onHand) {
+    await tx.insert(stockMovements).values({
+      storeId,
+      productId,
+      deltaOnHand: corrected - onHand,
+      deltaReserved: 0,
+      reason: 'ADJUSTMENT',
+      actorId,
+    });
+  }
+  return corrected - found;
 }

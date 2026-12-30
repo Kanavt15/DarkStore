@@ -57,9 +57,10 @@ describe('the queue', () => {
       id: first.orderId,
       lineCount: 2,
       unitCount: 3,
+      baggedCount: 0,
       promisedAt: expect.any(String) as string,
     });
-    expect(work).toMatchObject({ pick: null, calledOff: [] });
+    expect(work).toMatchObject({ pick: null, calledOff: [], putBacks: [] });
   });
 
   it('is empty for a picker of another store, who cannot take the order either', async () => {

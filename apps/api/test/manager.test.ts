@@ -218,6 +218,7 @@ it('never shows a manager anything of another store', async () => {
     trips: [],
     rushHour: null,
     lowStock: [],
+    recountCount: 0,
     walking: { tripCount: 0, distance: 0, cartOrderDistance: 0, unbatchedDistance: 0 },
   });
   expect(await stockFor(outsider)).toEqual({ store: ref, products: [] });

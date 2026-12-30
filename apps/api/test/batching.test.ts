@@ -194,8 +194,9 @@ describe('batching', () => {
     await app.findAll(picker, first.orderId);
     expect((await cancel(first.orderId)).status).toBe(200);
 
-    const { pick, calledOff } = await app.workOf(picker);
-    expect(calledOff).toEqual([{ id: first.orderId, bag: 1 }]);
+    const { pick, calledOff, putBacks } = await app.workOf(picker);
+    expect(calledOff).toEqual([]);
+    expect(putBacks).toMatchObject([{ orderId: first.orderId, bag: 1, items: [{ qty: 1 }] }]);
     expect(pick!.orders).toMatchObject([{ id: second.orderId, bag: 2 }]);
     expect(pick!.items.map((item) => item.orderId)).toEqual([second.orderId, second.orderId]);
     // They are still standing where the called-off item was.

@@ -36,6 +36,8 @@ export const stockLevelSchema = z.object({
   /** Alert when no more than this many can still be sold. */
   threshold: z.int(),
   isLow: z.boolean(),
+  /** Set when a picker did not find units that should be there, until somebody counts. */
+  recountSince: z.iso.datetime().nullable(),
 });
 export type StockLevel = z.infer<typeof stockLevelSchema>;
 
@@ -73,6 +75,8 @@ export const managerOverviewSchema = z.object({
   /** Null unless one is running. */
   rushHour: rushHourSchema.nullable(),
   lowStock: z.array(stockLevelSchema),
+  /** How many products have to be counted again. */
+  recountCount: z.int(),
   /** Trips finished in the last 24 hours, with planned distances in metres. */
   walking: z.object({
     tripCount: z.int(),
@@ -85,6 +89,19 @@ export type ManagerOverview = z.infer<typeof managerOverviewSchema>;
 
 export const stockListSchema = z.object({ store: storeRef, products: z.array(stockLevelSchema) });
 export type StockList = z.infer<typeof stockListSchema>;
+
+/** What somebody counted on a shelf. Units in pickers' bags are not part of it. */
+export const stockCountSchema = z.object({
+  productId: z.uuid().toLowerCase(),
+  counted: z.int().min(0).max(10_000),
+});
+export type StockCount = z.infer<typeof stockCountSchema>;
+
+export const stockCountResultSchema = stockListSchema.extend({
+  /** Units promised to customers who have paid, beyond what is really there. */
+  shortBy: z.int(),
+});
+export type StockCountResult = z.infer<typeof stockCountResultSchema>;
 
 export const storePlanSchema = z.object({
   store: storeRef,

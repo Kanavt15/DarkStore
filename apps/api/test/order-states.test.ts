@@ -103,22 +103,26 @@ describe('cancelling', () => {
     });
     expect(await shop.stockOf(productId)).toEqual({ onHand: 10, reserved: 0 });
 
-    // The picker is told what to put back, until they start something else.
+    // What the picker had found has to go back on its shelf.
     expect(await app.workOf(picker)).toMatchObject({
       pick: null,
-      calledOff: [{ id: orderId, bag: 1 }],
+      calledOff: [],
+      putBacks: [{ orderId, bag: 1, items: [{ qty: 3 }] }],
     });
-    const next = await shop.paidOrder([1]);
-    await app.start(picker, next.orderId);
-    expect(await app.workOf(picker)).toMatchObject({ calledOff: [] });
+    await app.putBack(picker, orderId);
+    expect(await app.workOf(picker)).toMatchObject({ calledOff: [], putBacks: [] });
   });
 
   it('puts a packed order back on the shelf', async () => {
     const { orderId, productId, picker } = await orderIn('PACKED');
     expect(await shop.stockOf(productId)).toEqual({ onHand: 7, reserved: 0 });
     expect((await cancel(manager, orderId)).status).toBe(200);
-    // Someone has to do that, so the picker who packed it is asked to.
-    expect((await app.workOf(picker)).calledOff).toEqual([{ id: orderId, bag: 1 }]);
+    // Someone has to do that, so it goes on the pickers' list.
+    const { putBacks } = await app.workOf(picker);
+    expect(putBacks.find((entry) => entry.orderId === orderId)).toMatchObject({
+      bag: 1,
+      items: [{ qty: 3 }],
+    });
     expect(await shop.stockOf(productId)).toEqual({ onHand: 10, reserved: 0 });
     const returned = await api.db
       .select()

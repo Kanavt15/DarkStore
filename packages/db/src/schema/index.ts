@@ -7,3 +7,5 @@ export * from './orders';
 export * from './payments';
 export * from './events';
 export * from './rush-hours';
+export * from './put-backs';
+export * from './stock-counts';

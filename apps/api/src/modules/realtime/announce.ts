@@ -34,15 +34,24 @@ const PICKER_STATUSES: readonly OrderStatus[] = ['PAID', 'PICKING', 'PACKED', 'C
 /** Tells open screens about a change. A repeat only makes them ask the API once more. */
 export const realtimeConsumer =
   (announce: Announce): Consumer =>
-  async ({ type, payload }) => {
-    const { orderId, storeId, version, status } = payload;
-    if (type === 'order.item_checked') {
+  async (event) => {
+    const { storeId } = event.payload;
+    if (event.type === 'stock.changed') {
+      await announce([managerRoom(storeId)], 'floor.changed');
+      return;
+    }
+    if (event.type === 'put_back.done') {
+      await announce([pickerRoom(storeId)], 'queue.changed');
+      return;
+    }
+    const { orderId, version, status } = event.payload;
+    if (event.type === 'order.item_checked') {
       // The customer hears about missing items once the order is packed and it is certain.
       await announce([managerRoom(storeId)], 'floor.changed');
       return;
     }
-    await announce(orderRooms(payload), 'order.changed', { orderId, version, status });
-    if (type === 'order.status_changed' && PICKER_STATUSES.includes(status)) {
+    await announce(orderRooms(event.payload), 'order.changed', { orderId, version, status });
+    if (event.type === 'order.status_changed' && PICKER_STATUSES.includes(status)) {
       await announce([pickerRoom(storeId)], 'queue.changed');
     }
   };

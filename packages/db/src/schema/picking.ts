@@ -1,3 +1,4 @@
+import type { Cell } from '@darkstore/contracts';
 import { sql } from 'drizzle-orm';
 import { index, integer, jsonb, pgEnum, pgTable, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, id, time } from './columns';
@@ -11,7 +12,7 @@ export type PickRoute = { shelfId: string; itemIds: string[] }[];
 
 /**
  * One picker's trip through the shelves, covering one or more orders. Distances are the
- * planned walk in metres, from the packing station and back.
+ * walk in metres as planned at the start, from the packing station and back.
  */
 export const pickBatches = pgTable(
   'pick_batches',
@@ -24,6 +25,11 @@ export const pickBatches = pgTable(
       .notNull()
       .references(() => users.id),
     status: pickBatchStatus('status').notNull().default('ACTIVE'),
+    /** Every order the trip began with. Its place here, from 1, is the number of its bag. */
+    orderIds: uuid('order_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
     route: jsonb('route').$type<PickRoute>(),
     distance: integer('distance'),
     /** The same shelves in the order the items were added to the cart. */
@@ -31,6 +37,9 @@ export const pickBatches = pgTable(
     /** One optimized trip per order. */
     unbatchedDistance: integer('unbatched_distance'),
     createdAt: createdAt(),
+    /** When the rest was last planned again because an order left, and from where. */
+    replannedAt: time('replanned_at'),
+    replannedFrom: jsonb('replanned_from').$type<Cell>(),
     completedAt: time('completed_at'),
   },
   (t) => [

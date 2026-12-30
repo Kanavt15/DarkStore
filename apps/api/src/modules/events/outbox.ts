@@ -1,11 +1,11 @@
-import { ORDER_STATUSES } from '@darkstore/contracts';
+import { ORDER_STATUSES, type OrderStatus } from '@darkstore/contracts';
 import { outbox, type Database, type orders, type Transaction } from '@darkstore/db';
 import { asc, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 const RELAY_BATCH = 100;
 
-export const storeEventSchema = z.object({
+const orderEventSchema = z.object({
   id: z.uuid(),
   /** Refunds move on, and items get checked, while the order keeps its status. */
   type: z.enum(['order.status_changed', 'order.refund_changed', 'order.item_checked']),
@@ -15,24 +15,53 @@ export const storeEventSchema = z.object({
     customerId: z.uuid(),
     version: z.int(),
     status: z.enum(ORDER_STATUSES),
+    /** The status before, if that is what changed. */
+    from: z.enum(ORDER_STATUSES).nullish(),
   }),
 });
+const floorEventSchema = <Type extends string>(type: Type) =>
+  z.object({
+    id: z.uuid(),
+    type: z.literal(type),
+    payload: z.object({ storeId: z.uuid() }),
+  });
+export const storeEventSchema = z.discriminatedUnion('type', [
+  orderEventSchema,
+  /** Units arrived or were counted. */
+  floorEventSchema('stock.changed'),
+  /** A cancelled order's items are back on their shelves. */
+  floorEventSchema('put_back.done'),
+]);
 export type StoreEvent = z.infer<typeof storeEventSchema>;
+type OrderEvent = z.infer<typeof orderEventSchema>;
+type FloorEvent = Exclude<StoreEvent, OrderEvent>;
 
 /** Saves an event with the change that caused it, so either both survive a crash or neither. */
 export async function recordEvent(
   tx: Transaction,
-  type: StoreEvent['type'],
+  type: OrderEvent['type'],
   order: Pick<typeof orders.$inferSelect, 'id' | 'storeId' | 'customerId' | 'version' | 'status'>,
+  from?: OrderStatus | null,
 ): Promise<void> {
-  const payload: StoreEvent['payload'] = {
+  const payload: OrderEvent['payload'] = {
     orderId: order.id,
     storeId: order.storeId,
     customerId: order.customerId,
     version: order.version,
     status: order.status,
+    from,
   };
   await tx.insert(outbox).values({ type, aggregateId: order.id, payload });
+}
+
+/** The same for a change that concerns the whole store. */
+export async function recordFloorEvent(
+  tx: Transaction,
+  type: FloorEvent['type'],
+  storeId: string,
+): Promise<void> {
+  const payload: FloorEvent['payload'] = { storeId };
+  await tx.insert(outbox).values({ type, aggregateId: storeId, payload });
 }
 
 export interface EventQueue {
