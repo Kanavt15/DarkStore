@@ -48,6 +48,8 @@ describe('items of a cancelled order', () => {
     const items = found
       .map(({ name, unit, shelfCode, qty }) => ({ name, unit, shelfCode, qty }))
       .sort((a, b) => (a.shelfCode < b.shelfCode ? -1 : 1));
+    // Being told to put it back also tells the picker that it was cancelled.
+    expect(await app.workOf(picker)).toMatchObject({ calledOff: [] });
     expect(await listFor(picker)).toEqual([{ orderId, bag: 1, items }]);
     expect(await listFor(await shop.staff('PICKER'))).toEqual([{ orderId, bag: null, items }]);
   });
@@ -70,6 +72,8 @@ describe('items of a cancelled order', () => {
     await app.resolve(other, item!.id, 0, 2);
     await app.pack(other, empty.orderId);
     expect(await app.workOf(other)).toMatchObject({ pick: null, putBacks: [], calledOff: [] });
+    // Nobody could ever finish such an entry, and it would keep a place on the short list.
+    expect(await api.db.select().from(putBacks)).toEqual([]);
   });
 
   it('leave the list once, however many pickers say they did it', async () => {

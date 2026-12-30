@@ -127,6 +127,19 @@ describe('when an order leaves a trip', () => {
     expect(after.walk.path[0]).toEqual(await cellOf(checked.shelfCode));
   });
 
+  it('keeps the checked items in the order they were walked past', async () => {
+    const leaving = await orderFrom('J-05');
+    const staying = await orderFrom('A-01', 'A-10', 'B-01', 'B-10', 'E-05');
+    const { picker, trip } = await startTrip(leaving, staying);
+    const checked = trip.items.filter((item) => item.orderId === staying).slice(0, 4);
+    const codes = checked.map((item) => item.shelfCode);
+    // Otherwise this would not tell the order of the walk from that of the shelves.
+    expect(codes).not.toEqual(codes.toSorted());
+    for (const { id } of checked) await app.resolve(picker, id, 1, 0);
+    await cancel(leaving);
+    expect(codesOf(await tripOf(picker)).slice(0, 4)).toEqual(codes);
+  });
+
   it('only leads back when everything left was found already', async () => {
     const leaving = await orderFrom('J-05');
     const staying = await orderFrom('A-05');

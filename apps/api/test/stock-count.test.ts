@@ -175,6 +175,18 @@ describe('a count', () => {
     await save(product!.id, 4, id);
     expect(await shop.stockOf(product!.id)).toEqual({ onHand: 4, reserved: 3 });
 
+    // Units that have left the store since do not come back.
+    const { orderId, productIds } = await shop.paidOrder([3]);
+    const sold = randomUUID();
+    await save(productIds[0]!, 8, sold);
+    const picker = await shop.staff('PICKER');
+    await app.start(picker, orderId);
+    const [item] = (await app.workOf(picker)).pick!.items;
+    await app.resolve(picker, item!.id, 3, 0);
+    await app.pack(picker, orderId);
+    await save(productIds[0]!, 8, sold);
+    expect(await shop.stockOf(productIds[0]!)).toEqual({ onHand: 5, reserved: 0 });
+
     // A short count gives the same answer again.
     const short = randomUUID();
     expect(await save(product!.id, 1, short)).toBe(2);
