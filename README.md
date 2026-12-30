@@ -6,10 +6,10 @@ project, and its emphasis is on staying correct when many people buy the same th
 
 ![The manager's page during a simulated rush hour](docs/images/manager.png)
 
-| Customer                                                   | Picker                                             | Manager                                                                  |
-| ---------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------ |
-| ![An order being followed](docs/images/order.png)          | ![A picking trip](docs/images/picker.png)          | ![Suggested restock quantities](docs/images/restock.png)                 |
-| Browses, pays, and follows the order while it is prepared. | Gets one route for up to three orders, bag by bag. | Sees orders, pickers and stock, and what to bring in before it runs out. |
+| Customer                                                   | Picker                                                                      | Manager                                                                  |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| ![An order being followed](docs/images/order.png)          | ![A picking trip](docs/images/picker.png)                                   | ![Suggested restock quantities](docs/images/restock.png)                 |
+| Browses, pays, and follows the order while it is prepared. | Gets one route for up to three orders, and a new one if an order drops out. | Sees orders, pickers and stock, and what to bring in before it runs out. |
 
 ## Run it locally
 
@@ -201,14 +201,14 @@ buys something over HTTPS.
   The deployment ran on one machine with a local certificate, not on a public server.
 - **Forecasts are simple.** The moving average knows the time of day but not weekdays, holidays
   or trends. Its accuracy has not been measured, because there are no real sales to compare with.
-- **Pickers** cannot hand an order back. If an order is cancelled during a trip, its stops are
-  skipped, but the route is not planned again. If one is cancelled after it was packed, nobody
-  is told to put the items back.
-- **Managers** see at most 200 open orders at once. Items a picker reports missing are taken
-  off the books, but no recount is requested. A delivery added by one manager shows up for
-  another only when their page next reloads its data.
-- **Operations:** request IDs are not carried into the worker's logs. There is no limit on live
-  connections per person, and no Content-Security-Policy header yet.
+- **Pickers** have to hand an order back themselves. If one simply leaves, the manager can only
+  cancel the order, not give it to somebody else.
+- **Managers** see at most 200 open orders at once. They can count a shelf only after a picker
+  found something missing there.
+- **Cancelled orders** go back on sale at once, also while their items are still in a bag. The
+  next picker may be sent to a shelf that is not refilled yet.
+- **Operations:** request IDs are not carried into the worker's logs. The limit on live
+  connections is per user and API process, so it does not stop somebody with many accounts.
 
 ## Where things are
 

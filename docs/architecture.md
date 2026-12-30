@@ -81,6 +81,9 @@ eight seconds.
 | `demand`   | Adds paid units to `hourly_demand`      | The event ID is saved in the same transaction as the count           |
 | `realtime` | Tells open pages that something changed | It carries no data to apply; pages ask the API once more than needed |
 
+Most events are about an order. Two are about the whole store: units arrived or were counted,
+and a cancelled order's items are back on their shelves.
+
 Redis writes each queued event to disk before confirming it (`appendfsync always`). With the
 default of once a second, a power cut could lose events already marked as published.
 
@@ -94,6 +97,8 @@ default of once a second, a power cut could lose events already marked as publis
 - Pickers only hear that the queue changed, because they may not see customers' orders.
 - Managers also hear about every item that is checked, which moves pickers on the map.
   Customers do not, because a missing item is only certain once the order is packed.
+- One user can have 20 sockets on each API process. A 21st is refused with
+  `TOO_MANY_CONNECTIONS`, and its page polls instead.
 - However many messages arrive, a page refetches at most once a second.
 - A socket is closed when its session expires. The page then renews the session and
   reconnects, so signing someone out reaches sockets as well as requests.
@@ -112,6 +117,19 @@ default of once a second, a power cut could lose events already marked as publis
 - One policy file decides who sees an order, both over HTTP and over a socket.
   People who may not see an order get a 404, so its existence is not revealed.
 
+### Content policy
+
+Every page is sent with a `Content-Security-Policy` of its own, written by
+[`proxy.ts`](../apps/web/src/proxy.ts). Scripts need a random nonce that only the server knows,
+so text that somebody smuggles into a page never runs as code. Pages also cannot be framed, or
+send forms and requests anywhere but home and to Razorpay.
+
+- The nonce is new for every request, so pages are rendered when they are asked for and not at
+  build time. They are thin shells that load their data afterwards, so little is lost.
+- Nothing allows `unsafe-inline` or `unsafe-eval` outside development. Every browser test
+  fails if a page needs something the policy forbids.
+- Razorpay's window opens under this policy. Only the styling of its loading spinner is refused.
+
 ## Picking routes
 
 [`packages/routing`](../packages/routing/src) is plain functions without a database, so it is
@@ -128,8 +146,25 @@ solver on small orders. Because cart order and separate trips are among the star
 it is never longer than either, and those are the two distances it is compared with. The
 [README](../README.md#picking-routes) has the numbers.
 
-The route and all three distances are saved when the trip starts. If an order is called off
-on the way, the others keep their route and its stops are skipped.
+The route and all three distances are saved when the trip starts.
+
+### When an order leaves a trip
+
+An order leaves early when it is cancelled or when its picker hands it back. The rest is then
+planned again, from where the picker is to the packing station. That position is worked out
+the same way the map does it, from the last item they checked and the time since. The order
+planned before is one of the starting routes, so the new one is never longer than skipping the
+stops would have been. The distances planned at the start are kept, because those are what the
+trip is judged by.
+
+**Handing back** puts an order in the queue where it was, with its promise unchanged. Whatever
+the picker has answered for stays answered, and the bag waits at the packing station. Every trip
+begins there, so the next picker takes the bag along and is only led to what is left.
+
+**Putting back:** when an order is cancelled with something in its bag, those items go on a list
+that every picker of the store sees, until one of them says they are on their shelves. The units
+are on sale from the moment of the cancellation, as before, because that is when the store can
+promise them again.
 
 ### Batching
 
@@ -138,7 +173,8 @@ of at most six units each, twelve units in total. A larger order is picked alone
 suggested trip always starts with the oldest order, so batching never makes one wait for a
 better match.
 
-Each order has its own numbered bag and is packed as soon as its items are done. The picker
+Each order has its own numbered bag, whatever happens to the others, and is packed as soon as
+its items are done. The picker
 sends the list of orders to start. The API locks them in ID order, so overlapping requests
 cannot deadlock, and leaves out any that were taken or cancelled in the meantime. If none
 are left, the picker is told so.
@@ -195,6 +231,26 @@ was sent. Products that never sold are not sent.
 
 The service does not exist yet. The client is tested against a small stand-in server.
 
+## Counting shelves
+
+When an order is packed with items missing, the books were wrong, and only somebody who looks
+can say by how much. Those shelves are marked until a manager has counted them. A miss from
+before the last count does not mark a shelf again.
+
+The manager types in what is on the shelf. Three things are not on it but are on the books, so
+the server adds them:
+
+- what pickers have in their bags for orders that are not packed yet
+- what they reported missing on those orders. Packing takes that off the books, so it has to
+  stay on until then
+- what is in the bags of cancelled orders, until it is put back
+
+The correction locks the product's row like a sale does, and goes into the ledger as an
+`ADJUSTMENT`. If fewer units are left than customers have ordered, the promised ones stay on the
+books and the manager is told how many are not there. Pickers then report them missing, which
+refunds the customers. A count carries an ID chosen by the browser, so repeating it after a lost
+reply cannot undo what was sold since.
+
 ## Rush hour
 
 A manager can start a two-minute demo in which 12 simulated customers place 40 orders and
@@ -240,6 +296,8 @@ could still come: sent events after 7 days, idempotency keys after 7, handled ev
 ## Order state machine
 
 ```
+                    ┌────────┐ handed back
+                    ▼        │
 PENDING_PAYMENT ─► PAID ─► PICKING ─► PACKED ─► OUT_FOR_DELIVERY ─► DELIVERED
    │       │        ▲ │       │          │
    │       ▼        │ └───────┴──────────┴──► CANCELLED ─► REFUNDED
@@ -257,6 +315,7 @@ PENDING_PAYMENT ─► PAID ─► PICKING ─► PACKED ─► OUT_FOR_DELIVERY
 | EXPIRED → REFUNDED                    | Late payment, stock gone, refund completed | None                             |
 | PAID → PICKING                        | Picker starts a trip with it               | None                             |
 | _(item found or missing)_             | Picker; can be corrected until packed      | None                             |
+| PICKING → PAID                        | Picker hands it back                       | None                             |
 | PICKING → PACKED                      | Picker, once every item is resolved        | `on_hand -= q`, `reserved -= q`  |
 | PACKED → OUT_FOR_DELIVERY → DELIVERED | Simulated                                  | None                             |
 | PENDING_PAYMENT or PAID → CANCELLED   | Customer or manager                        | Release the hold                 |
@@ -273,11 +332,15 @@ can buy is the same either way, because the units stay reserved, and it lets a p
 a mistake without a trail of reversals. Missing units are taken off too, logged as
 `PICK_MISSING`, because the shelf turned out not to have them.
 
+An order that is handed back becomes `PAID` a second time. The event says what it was before, so
+its units are not counted as demand twice.
+
 ## Product rules
 
 - **Missing items:** the order continues and the customer gets a partial refund. If
   everything is missing, the order is cancelled and refunded.
-- **Cancelling:** customers can cancel until picking starts, managers until dispatch.
+- **Cancelling:** customers can cancel until picking starts, and again if the order is handed
+  back. Managers can until dispatch.
   There are no refunds after delivery.
 - **`REFUNDED` means the refund has completed.** Until then the order stays `CANCELLED` or
   `EXPIRED` with a refund pending.
@@ -291,15 +354,15 @@ a mistake without a trail of reversals. Missing units are taken off too, logged 
 The schema lives in [`packages/db/src/schema`](../packages/db/src/schema). Money is integer
 paise and times are `timestamptz`.
 
-| Area           | Tables                                                                |
-| -------------- | --------------------------------------------------------------------- |
-| Store, people  | `stores`, `shelves`, `users`, `refresh_tokens`                        |
-| Catalog, stock | `categories`, `products`, `inventory`, `stock_movements`, `restocks`  |
-| Orders         | `cart_items`, `orders`, `order_items`, `reservations`, `order_events` |
-| Payments       | `idempotency_keys`, `payments`, `refunds`, `webhook_events`           |
-| Picking        | `pick_batches`                                                        |
-| Events, demand | `outbox`, `processed_events`, `hourly_demand`                         |
-| Demo           | `rush_hours`                                                          |
+| Area           | Tables                                                                               |
+| -------------- | ------------------------------------------------------------------------------------ |
+| Store, people  | `stores`, `shelves`, `users`, `refresh_tokens`                                       |
+| Catalog, stock | `categories`, `products`, `inventory`, `stock_movements`, `restocks`, `stock_counts` |
+| Orders         | `cart_items`, `orders`, `order_items`, `reservations`, `order_events`                |
+| Payments       | `idempotency_keys`, `payments`, `refunds`, `webhook_events`                          |
+| Picking        | `pick_batches`, `put_backs`                                                          |
+| Events, demand | `outbox`, `processed_events`, `hourly_demand`                                        |
+| Demo           | `rush_hours`                                                                         |
 
 - Sellable stock is `on_hand - reserved`. Check constraints keep both non-negative and
   `reserved` within `on_hand`, as a backstop if application code is ever wrong.
